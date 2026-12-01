@@ -11,7 +11,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@murmur/core": "workspace:*"
+    "@anchor-lang/core": "~1.0.3",
+    "@murmur/core": "workspace:*",
+    "@pm-amm/sdk": "^0.2.0",
+    "@solana/spl-token": "~0.4.15",
+    "@solana/web3.js": "~1.98.4"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

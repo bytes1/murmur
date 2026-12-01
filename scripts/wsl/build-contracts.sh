@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+export PATH="${HOME}/.local/share/solana/install/active_release/bin:${HOME}/.cargo/bin:${PATH}"
+
 # Murmur WSL-native Solana/Anchor build script.
 # Resolves repository root dynamically from script path (never hardcodes Windows drive letters).
 # Syncs contracts/solana into ~/murmur-build/solana while preserving WSL-only keys and caches.

@@ -1,10 +1,41 @@
 /**
  * @murmur/concordium — server-side Concordium testnet CIS-8004 Agent Registry
- * and CIS-8 external key-binding verification service skeleton.
- * Live contract inspection occurs in Part 02; registration & enforcement in Part 08.
+ * and CIS-8 external key-binding verification service contracts.
+ *
+ * Testnet endpoints and contract indices verified live via Concordium Agent Registry MCP
+ * (`contract_info` + `network_status`) in Part 02. Registration & enforcement happen in Part 08.
  */
 
 export const CONCORDIUM_NETWORK = "testnet" as const;
+
+export const CONCORDIUM_TESTNET_CONFIG = Object.freeze({
+  network: CONCORDIUM_NETWORK,
+  grpcEndpoint: "grpc.testnet.concordium.com:20000",
+  nodeUrl: "https://grpc.testnet.concordium.com:20000",
+  mcpUrl: "https://agent-registry-mcp.concordium.com/mcp",
+  explorerBase: "https://testnet.ccdscan.io",
+  cis8004Contract: Object.freeze({
+    index: 12802,
+    subindex: 0,
+    formatted: "<12802,0>",
+    moduleRef:
+      "0e57473715d1c2a364fa626b8783688db32b7fac9d0e2fc97043da91e1a7d3eb",
+    supportedStandards: Object.freeze(["CIS-0", "CIS-2", "CIS-8004"] as const),
+  }),
+  cis8Contract: Object.freeze({
+    index: 12801,
+    subindex: 0,
+    formatted: "<12801,0>",
+    moduleRef:
+      "3236c12fade1b559935906df2e0e43a372234eac5d40599d6e6cb12cdd6b9afd",
+  }),
+  solanaBinding: Object.freeze({
+    externalKeyType: "ed25519",
+    proofScheme: "solana-ed25519",
+    /** CAIP-2 namespace for Solana devnet */
+    namespace: "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1w",
+  }),
+} as const);
 
 export type ConcordiumVerificationState =
   | "UNREGISTERED"

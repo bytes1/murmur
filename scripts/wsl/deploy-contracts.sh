@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+export PATH="${HOME}/.local/share/solana/install/active_release/bin:${HOME}/.cargo/bin:${PATH}"
+
 # Murmur WSL-native Solana devnet deployment script.
 # Never echoes ORBITFLARE_RPC_URL or secrets. Verifies devnet genesis hash and
 # preserved program keypair before deploying.

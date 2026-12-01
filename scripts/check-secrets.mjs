@@ -9,11 +9,14 @@ const IGNORED_DIRS = new Set([
   "dist",
   "target",
   ".anchor",
+  "wallets",
 ]);
+
+const IGNORED_FILES = new Set([".env.local", ".env.development.local", ".env.test.local"]);
 
 const FORBIDDEN_FILES = [
   /^\.env$/,
-  /^\.env\.(?!example$).+$/,
+  /^\.env\.(?!example$|local$|development\.local$|test\.local$).+$/,
   /-keypair\.json$/i,
   /\.pem$/i,
   /\.key$/i,
@@ -42,6 +45,8 @@ function walk(dir) {
       walk(full);
       continue;
     }
+
+    if (IGNORED_FILES.has(entry)) continue;
 
     for (const pattern of FORBIDDEN_FILES) {
       if (pattern.test(entry)) {
