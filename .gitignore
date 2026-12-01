@@ -1,0 +1,60 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# Build outputs
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+
+# Environment and secrets (never commit real credentials)
+.env
+.env.*
+!.env.example
+
+# Wallets, keypairs and private material
+*-keypair.json
+*keypair*.json
+*.pem
+*.key
+wallets/
+.keys/
+secrets/
+
+# Solana / Anchor / Rust local build artifacts
+contracts/solana/target/
+contracts/solana/.anchor/
+contracts/solana/test-ledger/
+target/
+.anchor/
+test-ledger/
+
+# Logs, caches and test reports
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+.DS_Store
+Thumbs.db
+coverage/
+.turbo/
+.vercel
+playwright-report/
+test-results/
+
+# Local coding-agent instructions, specs, and tool configs (keep out of public repo)
+AGENTS.md
+START_HERE.md
+CLAUDE.md
+GEMINI.md
+docs/IMPLEMENTATION.md
+docs/PROGRESS.md
+.agents/
+.claude/
+.codex/
+.cursor/
+.gemini/
+.antigravity/

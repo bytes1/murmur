@@ -1,0 +1,24 @@
+{
+  "name": "@murmur/runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@murmur/concordium": "workspace:*",
+    "@murmur/core": "workspace:*",
+    "@murmur/data-providers": "workspace:*",
+    "@murmur/database": "workspace:*",
+    "@murmur/market-engine": "workspace:*",
+    "@murmur/oracle": "workspace:*",
+    "@murmur/solana": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "5.9.3"
+  }
+}
