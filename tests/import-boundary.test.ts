@@ -107,7 +107,7 @@ describe("Browser/server import boundary & workspace hygiene (section 2.1)", () 
       {
         label: "Server-only secret env reference",
         pattern:
-          /\b(?:ORBITFLARE_RPC_URL|AGENT_MASTER_SEED|TREASURY_PRIVATE_KEY|ATTESTER_PRIVATE_KEY|SETTLEMENT_PRIVATE_KEY|ADMIN_API_SECRET|DATABASE_URL)\b/,
+          /\b(?:ORBITFLARE_RPC_URL|AGENT_MASTER_SEED|TREASURY_PRIVATE_KEY|ATTESTER_PRIVATE_KEY|SETTLEMENT_PRIVATE_KEY|ADMIN_API_SECRET|DATABASE_URL|DATABASE_URL_UNPOOLED)\b/,
       },
     ];
 
@@ -138,11 +138,33 @@ describe("Browser/server import boundary & workspace hygiene (section 2.1)", () 
     }
   });
 
-  it("ensures no placeholder agent cards are committed before final Part 03 derivation", () => {
+  it("validates any committed static Agent Cards strictly against schema and manifest (zero placeholders)", async () => {
+    const { AgentCardsManifestSchema, AgentCardV1Schema, hashAgentCardBytes } =
+      await import("@murmur/core");
     const publicAgentsDir = join(ROOT, "apps/web/public/agents");
-    if (existsSync(publicAgentsDir)) {
-      const cards = walkFiles(publicAgentsDir, new Set([".json"]));
-      expect(cards).toEqual([]);
+    if (!existsSync(publicAgentsDir)) return;
+    const cards = walkFiles(publicAgentsDir, new Set([".json"]));
+    if (cards.length === 0) return;
+
+    const manifestPath = join(
+      ROOT,
+      "packages/core/src/agents/cards-manifest.json",
+    );
+    expect(existsSync(manifestPath)).toBe(true);
+    const manifest = AgentCardsManifestSchema.parse(
+      JSON.parse(readFileSync(manifestPath, "utf8")),
+    );
+    const byId = new Map(manifest.entries.map((e) => [e.agentId, e]));
+
+    for (const cardPath of cards) {
+      const raw = readFileSync(cardPath, "utf8");
+      expect(raw).not.toMatch(/PLACEHOLDER|REPLACE_ME|TODO/i);
+      const parsed = AgentCardV1Schema.parse(JSON.parse(raw));
+      const sha = await hashAgentCardBytes(raw);
+      const entry = byId.get(parsed.agentId);
+      expect(entry).toBeDefined();
+      expect(entry?.sha256Hex).toBe(sha);
+      expect(entry?.solanaPublicKey).toBe(parsed.solana.publicKey);
     }
   });
 });

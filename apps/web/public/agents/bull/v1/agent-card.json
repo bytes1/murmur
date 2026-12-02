@@ -1,0 +1,57 @@
+{
+  "schemaVersion": "murmur.agent-card.v1",
+  "cardVersion": "v1",
+  "agentId": "bull",
+  "name": "Murmur Bull",
+  "description": "Momentum Trader: Runs an evidence-driven probability and momentum strategy within deterministic exposure caps.",
+  "url": "http://localhost:3000/agents/bull/v1/agent-card.json",
+  "version": "1.0.0",
+  "provider": {
+    "organization": "Murmur Protocol (Devnet / Testnet)",
+    "url": "http://localhost:3000"
+  },
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "murmurCapability": "TRADE",
+    "capabilityMask": 4
+  },
+  "skills": [
+    {
+      "id": "murmur-trade",
+      "name": "Momentum Trader",
+      "description": "Runs an evidence-driven probability and momentum strategy within deterministic exposure caps.",
+      "tags": [
+        "murmur",
+        "solana-devnet",
+        "concordium-testnet",
+        "trade"
+      ]
+    }
+  ],
+  "solana": {
+    "network": "devnet",
+    "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+    "publicKey": "J56wN946Qv1J2pj6SbhoPV5Ndva1E3ZdHQypm1fgBCh",
+    "derivationVersion": 1,
+    "derivationIndex": 2,
+    "derivationPath": "m/44'/501'/2'/0'"
+  },
+  "concordium": {
+    "network": "testnet",
+    "cis8004Registry": "<12802,0>",
+    "cis8Registry": "<12801,0>",
+    "externalReference": {
+      "kind": "Cis8",
+      "namespace": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1w",
+      "keyType": "ed25519",
+      "proofScheme": "solana-ed25519",
+      "identifier": "J56wN946Qv1J2pj6SbhoPV5Ndva1E3ZdHQypm1fgBCh"
+    }
+  },
+  "trustDisclosures": [
+    "Operates strictly on Solana devnet and Concordium testnet with no real funds.",
+    "All seven Murmur execution agent wallets derive from one operator-controlled devnet master seed; this represents role/context separation rather than independent decentralized custody.",
+    "Concordium CIS-8004/CIS-8 identity registration anchors accountability to a verified owner and does not certify model accuracy or investment returns."
+  ]
+}

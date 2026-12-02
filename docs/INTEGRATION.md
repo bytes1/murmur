@@ -1,6 +1,6 @@
 # Murmur Integration Record
 
-Updated after **Part 02 — Integration spike and authority freeze**. Every item distinguishes locally verified, cloned-binary verified, live devnet/testnet verified, and blocked external gates. Never commit secrets or API keys here.
+Updated after **Part 03 — Database, Persistent Runtime and Deterministic Agent Bootstrap**. Every item distinguishes locally verified, cloned-binary verified, live devnet/testnet/NeonDB verified, and blocked external gates. Never commit secrets or API keys here.
 
 ---
 
@@ -94,17 +94,54 @@ Updated after **Part 02 — Integration spike and authority freeze**. Every item
 
 ---
 
-## 6. Pinned Workspace Dependencies & Toolchain
+## 6. NeonDB, Persistent Runtime & Deterministic Agent Bootstrap (Part 03 — Verified Live)
 
-- **Windows Node / pnpm:** Node `>=22.0.0` (verified `v25.2.1`), `pnpm@10.27.0`, `typescript@5.9.3`, `vitest@3.2.4`
-- **Web (`@murmur/web`):** `next@16.5.0`, `react@19.3.1`, `react-dom@19.3.1`, `tailwindcss@4.3.3`, `@tailwindcss/turbopack@4.3.3`, `shadcn@4.24.1`, `@base-ui/react@1.9.0`, `lucide-react@1.87.0`, `three@0.187.0`, `@types/three@0.187.0`, `@react-three/fiber@9.8.2`, `@react-three/drei@10.7.9`, `zustand@5.1.0`, `eslint-config-next@16.5.0`
-- **Solana (`@murmur/solana` — single `@solana/web3.js` instance verified via `pnpm why`):** `@pm-amm/sdk@0.2.0`, `@solana/web3.js@1.98.4`, `@anchor-lang/core@1.0.3`, `@solana/spl-token@0.4.15`
+- **Exclusive PostgreSQL Provider:** **NeonDB** (zero local Postgres, zero Docker Postgres, zero Railway Postgres).
+  - **Pooled Application Connection (`DATABASE_URL`, `-pooler` host):** Verified live via `@prisma/client@7.10.1` + `@prisma/adapter-pg@7.10.1` + `pg@8.23.1` with TLS (`sslmode=require&channel_binding=require`), bounded pool (`min: 0`, `max: 10`), and cold-start retry backoff.
+  - **Direct Unpooled Connection (`DATABASE_URL_UNPOOLED`, non-pooler host):** Verified live for Prisma migrations (`pnpm db:migrate:deploy` / `pnpm db:migrate:status` -> `Database schema is up to date!`) and `pg-boss@12.41.0`.
+  - **Schema Isolation Verified Live (`inspectSchemas()`):**
+    - `public` schema: `18` tables (17 Murmur Prisma models + `_prisma_migrations`), zero `pg-boss` tables.
+    - `pgboss` schema: `13` tables (`pg-boss` v12 schema), zero Prisma tables.
+  - **Durable `pg-boss` Behavior Verified Live (`scripts/verify-part03-neon.ts`):**
+    - All 8 core `murmur.*` queues configured with `policy: "exclusive"`, retry limit 3, exponential backoff, and autonomous recurring schedules disabled (`ENABLE_AUTONOMOUS_EXECUTION=false`).
+    - `singletonKey` deduplication confirmed (`duplicateJobId === null`), transient failure retry confirmed (`attempts: 2, completed: true`), and worker restart recovery across fresh `PgBoss` instances confirmed.
+- **Persistent Hono Runtime & SSE Replay (`apps/runtime`):**
+  - Production bundle (`apps/runtime/dist/server.mjs`) built with `esbuild@0.28.2` and verified live on `0.0.0.0:4000` (`GET /health` -> `200 ok`, `GET /api/config`, `GET /api/agents` -> 12 seeded rows, `GET /api/markets`, `GET /api/activity`, `GET /api/events` SSE replay using `Last-Event-ID` / `?cursor=` backed by `public."ActivityEvent"` with secret-field stripping).
+  - Fail-closed boot integrity verified live against NeonDB: matching `AGENT_MASTER_SEED` -> `verified_ready` (HTTP 200); deliberate wrong seed -> `mismatch_locked` (`21` mismatches, `signingEnabled: false`, `/health` HTTP 503).
+- **Deterministic SLIP-0010 Ed25519 Agent Bootstrap & Live Devnet mUSDC Faucet Funding (`pnpm agents:bootstrap --fund`):**
+  - Run 1 generated 7 static v1 Agent Cards (`apps/web/public/agents/<id>/v1/agent-card.json`) + `packages/core/src/agents/cards-manifest.json`, seeded 12 NeonDB `public."Agent"` rows (7 execution + 5 supporting), and funded all 7 execution agents with **1,000 mUSDC each** on Solana devnet.
+  - Run 2 confirmed strict idempotency (`0 created, 7 verified identical` cards; `0 created, 12 verified identical` DB rows; all 7 faucet calls skipped because balance `>= 50 mUSDC`).
+
+| Agent ID | Path | Public Key | v1 Card SHA-256 | Live Devnet mUSDC Faucet Tx (`1,000 mUSDC`) |
+|---|---|---|---|---|
+| `atlas` | `m/44'/501'/0'/0'` | `7wHfSaWD1Z7eEcKcDzwxCWaFMLRLsbr5nQLBqdZNnxJ4` | `b97756f57e1b5e00f769be582ce383880946a4536894032ea39e82a510034147` | [`4E8zmuew...zreoF`](https://explorer.solana.com/tx/4E8zmuewwXcd67tqVYpN6YmnT8N7Tx1crJm1ev2K3YYKWPAAtjQakDuGwu4zECmCu697oFN6FTPXZMKikBNzreoF?cluster=devnet) |
+| `mint` | `m/44'/501'/1'/0'` | `HFyZv2PYhydepXkQ4HnbuhBgRLaxCzAvSTLSNof56Qzo` | `cd47f180f11883cd72f0fad3fae58256a20daf74118be276627f8f4d3268fa47` | [`3w6hBnDy...2mYP`](https://explorer.solana.com/tx/3w6hBnDyGGoNcQuNXLKsqHBVovGnB8VBRoQGzX42ARKmEVkHno7RLaREBiuiex8CHiuRNBB5S98mwXHxUdyr2mYP?cluster=devnet) |
+| `bull` | `m/44'/501'/2'/0'` | `J56wN946Qv1J2pj6SbhoPV5Ndva1E3ZdHQypm1fgBCh` | `39e84038d7531db1e859456086677d5195b21fc55ef70408dc7fac1b7fc4725f` | [`4u1XxuRx...AABER`](https://explorer.solana.com/tx/4u1XxuRxSfAB5uN3ZcdB2Fa5qyARovgXzXahziYRKiwm2R4n6fStNLcyt3D8P2GFsMdw9Kbq2Qz84px1dMJAABER?cluster=devnet) |
+| `bear` | `m/44'/501'/3'/0'` | `Gmr256qttJx4nomsxaXkRE5jcyaFCwBHkBymWpRB9zYL` | `1f4788511e06f46c2e282d43f99806f6660dd26d6b2b2c5076750ad7e9bb22f0` | [`4GTenz8X...sRV4`](https://explorer.solana.com/tx/4GTenz8XeKi3Mg4bxLLyFAwe7vvrpAdFTC39FvRivyd9igZaxmzr8tnnjB4dRoAdE8RosLwJMUSSDGWpmdFVsRV4?cluster=devnet) |
+| `oracle-alpha` | `m/44'/501'/4'/0'` | `96DyP3XdfuMv9tZ71iUS5JWmF33b6LmBRsxaUR9BZfDV` | `fd59904290e27111043ac49d4f890d44a9cc551ad34d8a14db46f9f114ed552d` | [`4wT3HC75...kuGps`](https://explorer.solana.com/tx/4wT3HC7574LAgCg6zH9211xRsb95oLYjo3HKZ1UPvo7iycwGJsoVcbEZPBMzyGksNbmxAk3SRkm9Vys3QrdkuGps?cluster=devnet) |
+| `oracle-beta` | `m/44'/501'/5'/0'` | `HnHfWDuJfNDexP3fjgNEQobMhw5ZuPWwuzVh24VfJayp` | `81180ea6bcd94ff67b20d04ca1597f11eca1f3c526b68391214a88d9333a38fe` | [`2SbLKvrJ...PesL4`](https://explorer.solana.com/tx/2SbLKvrJWUyb2iKDAbD522z9uHJveDE1AttXFPYzd3FpQHHhNHpjwt5ygkKW3s7gf48AbePLgrEVBx4yZGPPesL4?cluster=devnet) |
+| `oracle-gamma` | `m/44'/501'/6'/0'` | `9tgaxa2YJTY7kVQAKhmZ4rLnicjcxJu2nC13mFadZwGb` | `dd7488c1d7c76b44538dd6d393546fc588fbadd90fce17d205882ff368ef1af0` | [`2xwoSzA6...mK1L`](https://explorer.solana.com/tx/2xwoSzA6j95tVufC8KpPfR9JRPEVvu3Muwsifhj2KpAwGUJKxgFQjscR1QEf38Fpu6vJtuB8NdEeqjG1Tx7rmK1L?cluster=devnet) |
+
+- **Blocked External Hosting Gates (Part 03):**
+  - **Vercel HTTPS Static Card Hosting (`--verify-remote`):** Pending user linking `apps/web` to Vercel and setting public HTTPS `NEXT_PUBLIC_APP_URL` (current v1 cards embed `http://localhost:3000`; update before Part 08 Concordium testnet registration).
+  - **Railway Cloud Deployment:** Root monorepo config (`railway.json`, `Dockerfile.runtime`) is ready and verified locally; live Railway cloud deployment awaits user Railway service setup and secret provisioning.
+  - **Devnet SOL for Agent Wallets:** All 7 wallets hold `1,000 mUSDC` and `0 SOL` (devnet RPC airdrops return `410 Gone`; PREDICT faucet SOL drip reserve skipped).
+
+---
+
+## 7. Pinned Workspace Dependencies & Toolchain
+
+- **Windows Node / pnpm:** Node `>=22.0.0` (verified `v25.2.1`), `pnpm@10.27.0`, `typescript@5.9.3`, `vitest@3.2.4`, `tsx@4.23.15`
+- **Database (`@murmur/database`):** `prisma@7.10.1`, `@prisma/client@7.10.1`, `@prisma/adapter-pg@7.10.1`, `pg@8.23.1`
+- **Runtime (`@murmur/runtime`):** `hono@4.13.23`, `@hono/node-server@2.1.11`, `pg-boss@12.41.0`, `pg@8.23.1`, `zod@3.25.76`, `esbuild@0.28.2`, `tsx@4.23.15`
+- **Web (`@murmur/web`):** `next@16.5.0`, `react@19.3.1`, `react-dom@19.3.1`, `tailwindcss@4.3.3`, `@tailwindcss/turbopack@4.3.3`, `shadcn@4.24.1`, `@base-ui/react@1.9.0`, `lucide-react@1.87.0`, `three@0.187.0`, `@types/three@0.187.0`, `@react-three/fiber@9.8.2`, `@react-three/drei@10.7.9`, `zustand@5.1.0`, `eslint@9.39.0`, `eslint-config-next@16.5.0`
+- **Solana (`@murmur/solana` — single `@solana/web3.js` instance verified via `pnpm why`):** `@pm-amm/sdk@0.2.0`, `@solana/web3.js@1.98.4`, `@anchor-lang/core@1.0.3`, `@solana/spl-token@0.4.15`, `ed25519-hd-key@2.0.0`
 - **Core:** `zod@3.25.76`
 - **WSL Native Contract Toolchain:** `solana-cli 4.1.2 (Agave)`, `solana-test-validator 4.1.2`, `anchor-cli 1.2.2`, `anchor-lang 1.2.2`, `rustc 1.100.0`, `cargo 1.100.0`, SBF platform-tools `v1.57`, `/usr/bin/rsync`
 
 ---
 
-## 7. Hackathon Deadlines & Eligibility Gate (User Confirmation Required)
+## 8. Hackathon Deadlines & Eligibility Gate (User Confirmation Required)
 
 - **Solana Perps & Prediction Markets Hackathon:** Publicly listed deadline **Dec 8, 2026 at 4:00 PM ET (9:00 PM UTC / Dec 9 02:30 IST)** — reconfirm exact cutoff in the submission portal.
 - **Concordium Trusted Agents Hackathon (Encode Club):** Advertised deadline **Dec 9, 2026 at 23:59 UTC (Dec 10 05:29 IST)** — reconfirm in the Encode Club dashboard.

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import { Canvas, useFrame } from "@react-three/fiber";
+import { Canvas, useFrame, type ThreeEvent } from "@react-three/fiber";
 import { Html, OrbitControls } from "@react-three/drei";
 import type { Group, Mesh } from "three";
 import { WORLD_HUBS, type WorldHubEntry } from "@/lib/world-hubs";
@@ -66,7 +66,7 @@ function HubLandmark({
       ref={groupRef}
       position={[hub.position[0], hub.position[1], hub.position[2]]}
       rotation={[0, hub.rotationY, 0]}
-      onClick={(event) => {
+      onClick={(event: ThreeEvent<MouseEvent>) => {
         event.stopPropagation();
         onSelect(hub.id);
       }}

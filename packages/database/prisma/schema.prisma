@@ -1,0 +1,370 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Agent {
+  id                   String               @id
+  name                 String
+  kind                 String
+  roleLabel            String
+  capability           String?
+  capabilityMask       Int                  @default(0)
+  derivationIndex      Int?                 @unique
+  derivationVersion    Int?
+  solanaPublicKey      String?              @unique
+  cardVersion          String?
+  cardUrl              String?
+  cardSha256           String?
+  concordiumStatus     String               @default("UNREGISTERED")
+  concordiumRegistry   String?
+  concordiumTokenId    String?
+  concordiumVerifiedAt DateTime?            @db.Timestamptz(6)
+  active               Boolean              @default(true)
+  dailySpendCapMicro   String               @default("50000000")
+  maxTradeMicro        String               @default("5000000")
+  createdAt            DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime             @updatedAt @db.Timestamptz(6)
+
+  tasks                AgentTask[]
+  decisions            AgentDecision[]
+  proposals            MarketProposal[]
+  oracleVotes          OracleVote[]
+  trustVerifications   TrustVerification[]
+  treasuryAllocations  TreasuryAllocation[]
+  memories             AgentMemory[]
+}
+
+model AgentTask {
+  id             String    @id @default(cuid())
+  agentId        String
+  jobName        String
+  jobId          String?   @unique
+  idempotencyKey String    @unique
+  status         String    @default("QUEUED")
+  payloadJson    Json
+  resultJson     Json?
+  attempts       Int       @default(0)
+  lastError      String?
+  scheduledFor   DateTime? @db.Timestamptz(6)
+  startedAt      DateTime? @db.Timestamptz(6)
+  completedAt    DateTime? @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(6)
+
+  agent          Agent     @relation(fields: [agentId], references: [id], onDelete: Restrict)
+
+  @@index([agentId, status])
+  @@index([jobName, createdAt])
+}
+
+model AgentDecision {
+  id               String   @id @default(cuid())
+  agentId          String
+  marketId         String?
+  decisionType     String
+  action           String
+  rationale        String
+  estimatedProbBps Int?
+  policyApproved   Boolean
+  policyReason     String?
+  txSignature      String?
+  createdAt        DateTime @default(now()) @db.Timestamptz(6)
+
+  agent            Agent    @relation(fields: [agentId], references: [id], onDelete: Restrict)
+
+  @@index([agentId, createdAt])
+  @@index([marketId, createdAt])
+}
+
+model SourceEvent {
+  id               String           @id @default(cuid())
+  providerId       String
+  externalEventId  String
+  category         String
+  title            String
+  sourceIdentifier String
+  observationAtUtc DateTime         @db.Timestamptz(6)
+  tradingEndAtUtc  DateTime         @db.Timestamptz(6)
+  rawPayloadJson   Json
+  rawPayloadSha256 String
+  createdAt        DateTime         @default(now()) @db.Timestamptz(6)
+
+  proposals        MarketProposal[]
+
+  @@unique([providerId, externalEventId])
+  @@index([category, observationAtUtc])
+}
+
+model MarketProposal {
+  id                    String       @id @default(cuid())
+  canonicalKey          String       @unique
+  sourceEventId         String?
+  proposerAgentId       String
+  category              String
+  title                 String
+  upstreamShortName     String
+  description           String
+  tradingEndAtUtc       DateTime     @db.Timestamptz(6)
+  observationAtUtc      DateTime     @db.Timestamptz(6)
+  resolutionRulesJson   Json
+  canonicalRulesText    String
+  rulesHash             String
+  initialProbabilityBps Int
+  liquidityMicro        String
+  preferredMechanism    String
+  selectedMechanism     String       @default("AMM")
+  mechanismRationale    String
+  policyVersion         String
+  status                String       @default("DRAFT")
+  rejectionReason       String?
+  createdAt             DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime     @updatedAt @db.Timestamptz(6)
+
+  sourceEvent           SourceEvent? @relation(fields: [sourceEventId], references: [id], onDelete: SetNull)
+  proposerAgent         Agent        @relation(fields: [proposerAgentId], references: [id], onDelete: Restrict)
+  market                Market?
+
+  @@index([status, createdAt])
+}
+
+model Market {
+  id                String          @id @default(cuid())
+  proposalId        String          @unique
+  upstreamMarketId  String          @unique
+  chainAddress      String          @unique
+  marketRecordPda   String?         @unique
+  marketSeedHex     String          @unique
+  authorityMode     String
+  authorityAddress  String
+  authorityBump     Int?
+  collateralMint    String
+  yesMint           String
+  noMint            String
+  vaultAddress      String
+  category          String
+  title             String
+  upstreamShortName String
+  rulesHash         String
+  tradingEndAtUtc   DateTime        @db.Timestamptz(6)
+  observationAtUtc  DateTime        @db.Timestamptz(6)
+  stage             String          @default("qa")
+  isSmokeTest       Boolean         @default(false)
+  onchainStatus     String          @default("OPEN")
+  winningSide       Int             @default(0)
+  liquidityMicro    String          @default("0")
+  publishedAt       DateTime?       @db.Timestamptz(6)
+  createdAt         DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime        @updatedAt @db.Timestamptz(6)
+
+  proposal          MarketProposal  @relation(fields: [proposalId], references: [id], onDelete: Restrict)
+  trades            Trade[]
+  priceSnapshots    PriceSnapshot[]
+  evidences         Evidence[]
+  resolution        Resolution?
+  oracleVotes       OracleVote[]
+  challenge         Challenge?
+
+  @@index([category, stage, onchainStatus])
+  @@index([tradingEndAtUtc])
+}
+
+model Trade {
+  id               String   @id @default(cuid())
+  marketId         String
+  signature        String
+  instructionIndex Int
+  slot             BigInt
+  traderWallet     String
+  actorClass       String
+  agentId          String?
+  direction        String
+  amountInMicro    String
+  amountOutMicro   String
+  feeMicro         String
+  executedAtUtc    DateTime @db.Timestamptz(6)
+  createdAt        DateTime @default(now()) @db.Timestamptz(6)
+
+  market           Market   @relation(fields: [marketId], references: [id], onDelete: Restrict)
+
+  @@unique([signature, instructionIndex])
+  @@index([marketId, executedAtUtc])
+  @@index([traderWallet, executedAtUtc])
+}
+
+model PriceSnapshot {
+  id             String   @id @default(cuid())
+  marketId       String
+  slot           BigInt
+  yesPriceBps    Int
+  noPriceBps     Int
+  liquidityMicro String
+  capturedAtUtc  DateTime @db.Timestamptz(6)
+
+  market         Market   @relation(fields: [marketId], references: [id], onDelete: Restrict)
+
+  @@index([marketId, capturedAtUtc])
+}
+
+model Evidence {
+  id                     String   @id @default(cuid())
+  marketId               String
+  providerId             String
+  sourceUrl              String
+  observedAtUtc          DateTime @db.Timestamptz(6)
+  rawBytesSha256         String
+  rawPayloadJson         Json
+  normalizedDecimalValue String?
+  confidenceDecimal      String?
+  createdAt              DateTime @default(now()) @db.Timestamptz(6)
+
+  market                 Market   @relation(fields: [marketId], references: [id], onDelete: Restrict)
+
+  @@index([marketId, observedAtUtc])
+}
+
+model Resolution {
+  id                     String    @id @default(cuid())
+  marketId               String    @unique
+  status                 String    @default("OPEN")
+  proposedOutcome        String?
+  proposedAtUtc          DateTime? @db.Timestamptz(6)
+  finalOutcome           String?
+  challengeDeadlineUtc   DateTime? @db.Timestamptz(6)
+  initialVoteDeadlineUtc DateTime? @db.Timestamptz(6)
+  appealDeadlineUtc      DateTime? @db.Timestamptz(6)
+  finalizeTxSignature    String?
+  settleTxSignature      String?
+  createdAt              DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt              DateTime  @updatedAt @db.Timestamptz(6)
+
+  market                 Market    @relation(fields: [marketId], references: [id], onDelete: Restrict)
+}
+
+model OracleVote {
+  id             String   @id @default(cuid())
+  marketId       String
+  voterAgentId   String
+  voterWallet    String
+  outcome        String
+  evidenceHash   String
+  rulesHash      String
+  txSignature    String?
+  submittedAtUtc DateTime @db.Timestamptz(6)
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+
+  market         Market   @relation(fields: [marketId], references: [id], onDelete: Restrict)
+  voterAgent     Agent    @relation(fields: [voterAgentId], references: [id], onDelete: Restrict)
+
+  @@unique([marketId, voterAgentId])
+  @@index([marketId, submittedAtUtc])
+}
+
+model Challenge {
+  id                   String    @id @default(cuid())
+  marketId             String    @unique
+  challengerWallet     String
+  bondAmountMicro      String
+  evidenceHash         String
+  evidenceUri          String?
+  challengeTxSignature String?
+  appealDeadlineUtc    DateTime  @db.Timestamptz(6)
+  reviewOutcome        String?
+  reviewEvidenceHash   String?
+  reviewedAtUtc        DateTime? @db.Timestamptz(6)
+  reviewTxSignature    String?
+  bondClaimed          Boolean   @default(false)
+  bondClaimTxSignature String?
+  createdAt            DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @db.Timestamptz(6)
+
+  market               Market    @relation(fields: [marketId], references: [id], onDelete: Restrict)
+}
+
+model TrustVerification {
+  id                      String    @id @default(cuid())
+  agentId                 String
+  concordiumNetwork       String
+  registryContract        String
+  tokenId                 String?
+  solanaWallet            String
+  cardSha256              String
+  verified                Boolean
+  attestationRevision     Int?
+  attestationExpiresAtUtc DateTime? @db.Timestamptz(6)
+  attestationTxSignature  String?
+  checkedAtUtc            DateTime  @default(now()) @db.Timestamptz(6)
+  errorReason             String?
+
+  agent                   Agent     @relation(fields: [agentId], references: [id], onDelete: Restrict)
+
+  @@index([agentId, checkedAtUtc])
+}
+
+model ActivityEvent {
+  sequence    BigInt   @id @default(autoincrement())
+  eventId     String   @unique @default(cuid())
+  type        String
+  agentId     String?
+  marketId    String?
+  txSignature String?
+  stage       String   @default("qa")
+  payloadJson Json
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([createdAt])
+  @@index([type, sequence])
+}
+
+model TreasuryAllocation {
+  id             String   @id @default(cuid())
+  agentId        String
+  marketId       String?
+  idempotencyKey String   @unique
+  asset          String
+  amountMicro    String
+  status         String   @default("RESERVED")
+  txSignature    String?
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(6)
+
+  agent          Agent    @relation(fields: [agentId], references: [id], onDelete: Restrict)
+
+  @@index([agentId, status])
+}
+
+model TransactionIntent {
+  id                   String   @id @default(cuid())
+  idempotencyKey       String   @unique
+  actorAgentId         String?
+  actorWallet          String
+  actionType           String
+  marketId             String?
+  signature            String?  @unique
+  lastValidBlockHeight BigInt?
+  status               String   @default("PREPARED")
+  errorMessage         String?
+  metadataJson         Json?
+  createdAt            DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime @updatedAt @db.Timestamptz(6)
+
+  @@index([status, createdAt])
+  @@index([actorWallet, createdAt])
+}
+
+model AgentMemory {
+  id           String   @id @default(cuid())
+  agentId      String
+  topic        String
+  summary      String
+  metadataJson Json?
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+
+  agent        Agent    @relation(fields: [agentId], references: [id], onDelete: Restrict)
+
+  @@index([agentId, createdAt])
+}

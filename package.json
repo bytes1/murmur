@@ -17,11 +17,16 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
+    "db:generate": "pnpm --filter @murmur/database db:generate",
+    "db:migrate:deploy": "pnpm --filter @murmur/database db:migrate:deploy",
+    "db:migrate:status": "pnpm --filter @murmur/database db:migrate:status",
+    "agents:bootstrap": "tsx scripts/bootstrap-agents.ts",
     "check:lf": "node scripts/check-lf.mjs",
     "check:secrets": "node scripts/check-secrets.mjs",
     "check:bundle": "node scripts/check-client-bundle.mjs"
   },
   "devDependencies": {
+    "tsx": "4.23.15",
     "typescript": "5.9.3",
     "vitest": "3.2.4"
   }

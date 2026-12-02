@@ -9,6 +9,7 @@ out/
 dist/
 build/
 *.tsbuildinfo
+packages/database/src/generated/
 
 # Environment and secrets (never commit real credentials)
 .env

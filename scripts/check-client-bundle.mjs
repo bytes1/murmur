@@ -19,6 +19,7 @@ const FORBIDDEN_BUNDLE_STRINGS = [
   "SETTLEMENT_PRIVATE_KEY",
   "ADMIN_API_SECRET",
   "DATABASE_URL",
+  "DATABASE_URL_UNPOOLED",
   "devnet.rpc.orbitflare.com",
 ];
 

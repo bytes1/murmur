@@ -1,14 +1,23 @@
-/**
- * @murmur/runtime server entrypoint skeleton (Part 01).
- * Full Hono API, pg-boss worker, Prisma migrations, boot key/card assertions,
- * and SSE outbox are implemented in Part 03.
- */
-
+import { fileURLToPath } from "node:url";
+import { dirname, resolve } from "node:path";
+import { serve } from "@hono/node-server";
 import {
-  listExecutionAgentDerivationPaths,
+  createMurmurDatabase,
+  redactDatabaseUrl,
+} from "@murmur/database";
+import {
+  assertDevnetGenesisHash,
+  redactRpcUrl,
   SOLANA_SERVER_BOUNDARY_MARKER,
 } from "@murmur/solana/server";
-import { loadRuntimeStageConfig, evaluateRuntimeRequestPolicy } from "./policies/index.js";
+import {
+  runBootIntegrityCheck,
+  type BootAssertionResult,
+} from "./agents/boot-assertions";
+import { createRuntimeApp } from "./api/app";
+import { loadLocalEnvFallback, parseRuntimeConfig } from "./config";
+import { evaluateRuntimeRequestPolicy, loadRuntimeStageConfig } from "./policies/index";
+import { MurmurDurableScheduler } from "./scheduler/boss";
 
 export function createRuntimeBootstrapSummary(
   env: Record<string, string | undefined> = process.env,
@@ -21,6 +30,198 @@ export function createRuntimeBootstrapSummary(
     stage: stageConfig.runtimeStage,
     autonomousExecutionEnabled: stageConfig.autonomousExecutionEnabled,
     canRunAutonomousExecution: policy.canRunAutonomousExecution,
-    configuredAgentCount: listExecutionAgentDerivationPaths().length,
   };
+}
+
+async function probeOrbitFlareDevnet(
+  rpcUrl: string,
+  expectedGenesisHash: string,
+): Promise<{
+  ok: boolean;
+  genesisMatch: boolean;
+  solanaCore?: string;
+  error?: string;
+}> {
+  try {
+    const rpcCall = async (method: string) => {
+      const res = await fetch(rpcUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: [] }),
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!res.ok) {
+        throw new Error(`OrbitFlare HTTP ${res.status}`);
+      }
+      return (await res.json()) as { result?: unknown; error?: { message?: string } };
+    };
+
+    const genesisRes = await rpcCall("getGenesisHash");
+    const observedGenesis = String(genesisRes.result ?? "");
+    assertDevnetGenesisHash(observedGenesis, expectedGenesisHash);
+
+    const versionRes = await rpcCall("getVersion");
+    const versionObj = versionRes.result as { "solana-core"?: string } | undefined;
+
+    return {
+      ok: true,
+      genesisMatch: true,
+      solanaCore: versionObj?.["solana-core"],
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      genesisMatch: false,
+      error: err instanceof Error ? err.message : "OrbitFlare probe failed",
+    };
+  }
+}
+
+export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
+  const currentDir = dirname(fileURLToPath(import.meta.url));
+  const repoRoot =
+    opts.repoRoot ??
+    (currentDir.endsWith("dist")
+      ? resolve(currentDir, "..", "..", "..")
+      : resolve(currentDir, "..", "..", ".."));
+
+  const fileEnv = loadLocalEnvFallback(repoRoot);
+  const mergedEnv: Record<string, string | undefined> = {
+    ...fileEnv,
+    ...process.env,
+  };
+
+  const config = parseRuntimeConfig(mergedEnv);
+  const db = createMurmurDatabase(config.database, {
+    onPoolError: (poolKind, err) => {
+      console.warn(
+        `[@murmur/runtime] Neon ${poolKind} pool transient error: ${err.message}`,
+      );
+    },
+  });
+
+  console.log("[@murmur/runtime] Starting Murmur runtime...");
+  console.log(
+    `[@murmur/runtime] Neon pooled=${redactDatabaseUrl(config.database.pooledUrl)} direct=${redactDatabaseUrl(config.database.directUrl)} pgbossSchema=${config.database.pgBossSchema}`,
+  );
+  console.log(
+    `[@murmur/runtime] OrbitFlare=${redactRpcUrl(config.orbitflareRpcUrl)} stage=${config.appStage} autonomous=${config.autonomousExecutionEnabled}`,
+  );
+
+  // 1. Verify Neon connectivity (pooled + direct) with cold-start retry
+  const [pooledPing, directPing] = await Promise.all([
+    db.pingPooled(),
+    db.pingDirect(),
+  ]);
+  if (!pooledPing.ok || !directPing.ok) {
+    await db.disconnect();
+    throw new Error(
+      `NeonDB connectivity check failed: pooled=${pooledPing.ok ? "ok" : pooledPing.error} direct=${directPing.ok ? "ok" : directPing.error}`,
+    );
+  }
+
+  // 2. Verify OrbitFlare Solana devnet genesis hash before enabling any chain work
+  const chainProbe = await probeOrbitFlareDevnet(
+    config.orbitflareRpcUrl,
+    config.expectedDevnetGenesisHash,
+  );
+  if (!chainProbe.ok || !chainProbe.genesisMatch) {
+    await db.disconnect();
+    throw new Error(
+      `OrbitFlare devnet genesis assertion failed: ${chainProbe.error ?? "genesis mismatch"}`,
+    );
+  }
+
+  // 3. Run strict boot-time derived key / card / DB integrity assertions
+  const bootAssertion: BootAssertionResult = await runBootIntegrityCheck({
+    prisma: db.prisma,
+    repoRoot,
+    masterSeedBase64: config.agentMasterSeedBase64,
+    derivationVersion: config.agentDerivationVersion,
+    autonomousExecutionEnabled: config.autonomousExecutionEnabled,
+    allowPreBootstrapShell: config.allowPreBootstrapShell,
+  });
+
+  if (bootAssertion.mode === "mismatch_locked") {
+    console.error(
+      "[@murmur/runtime] BOOT INTEGRITY MISMATCH — signing & scheduling LOCKED:",
+      bootAssertion.mismatches,
+    );
+  } else if (bootAssertion.mode === "pre_bootstrap_shell") {
+    console.warn(
+      "[@murmur/runtime] Running in explicit non-signing pre-bootstrap shell mode.",
+    );
+  } else {
+    console.log(
+      `[@murmur/runtime] Boot integrity verified for ${bootAssertion.agents.length} execution agents (derivation v${bootAssertion.derivationVersion}).`,
+    );
+  }
+
+  // 4. Start pg-boss on Neon direct connection in isolated pgboss schema
+  const scheduler = new MurmurDurableScheduler(config.database);
+  await scheduler.start({
+    enableAutonomousSchedules:
+      config.autonomousExecutionEnabled && bootAssertion.schedulingEnabled,
+  });
+
+  let cachedChainProbe = chainProbe;
+  let lastChainProbeAt = Date.now();
+
+  const app = createRuntimeApp({
+    config,
+    db,
+    probes: {
+      async getOrbitFlareStatus() {
+        if (Date.now() - lastChainProbeAt > 30_000) {
+          cachedChainProbe = await probeOrbitFlareDevnet(
+            config.orbitflareRpcUrl,
+            config.expectedDevnetGenesisHash,
+          );
+          lastChainProbeAt = Date.now();
+        }
+        return cachedChainProbe;
+      },
+      getSchedulerStatus: () => scheduler.getStatus(),
+      getBootAssertion: () => bootAssertion,
+    },
+  });
+
+  const server = serve({
+    fetch: app.fetch,
+    hostname: config.host,
+    port: config.port,
+  });
+
+  console.log(
+    `[@murmur/runtime] Listening on http://${config.host}:${config.port} (mode=${bootAssertion.mode})`,
+  );
+
+  const shutdown = async (signalName: string) => {
+    console.log(`[@murmur/runtime] Received ${signalName}; shutting down cleanly...`);
+    server.close();
+    await Promise.allSettled([scheduler.stop(), db.disconnect()]);
+  };
+
+  process.once("SIGINT", () => {
+    void shutdown("SIGINT").finally(() => process.exit(0));
+  });
+  process.once("SIGTERM", () => {
+    void shutdown("SIGTERM").finally(() => process.exit(0));
+  });
+
+  return { server, app, db, scheduler, config, bootAssertion, shutdown };
+}
+
+const isMainModule =
+  process.argv[1] &&
+  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+
+if (isMainModule) {
+  startRuntimeServer().catch((err) => {
+    console.error(
+      "[@murmur/runtime] Fatal startup error:",
+      err instanceof Error ? err.message : String(err),
+    );
+    process.exit(1);
+  });
 }

@@ -1,0 +1,42 @@
+# syntax=docker/dockerfile:1
+# Murmur standalone Node.js runtime image for Railway (deployed from REPOSITORY ROOT).
+# Connects exclusively to external NeonDB (DATABASE_URL pooled + DATABASE_URL_UNPOOLED direct).
+# Generates Linux-native Prisma 7 artifacts during build — never copies Windows binaries.
+
+FROM node:22-bookworm-slim AS base
+
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+ENV NODE_ENV="production"
+
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates openssl && rm -rf /var/lib/apt/lists/*
+RUN corepack enable && corepack prepare pnpm@10.27.0 --activate
+
+WORKDIR /app
+
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json ./
+COPY apps/runtime/package.json ./apps/runtime/
+COPY packages/core/package.json ./packages/core/
+COPY packages/database/package.json ./packages/database/
+COPY packages/market-engine/package.json ./packages/market-engine/
+COPY packages/solana/package.json ./packages/solana/
+COPY packages/concordium/package.json ./packages/concordium/
+COPY packages/oracle/package.json ./packages/oracle/
+COPY packages/data-providers/package.json ./packages/data-providers/
+
+RUN pnpm install --frozen-lockfile --filter @murmur/runtime... --filter @murmur/database
+
+COPY apps/runtime ./apps/runtime
+COPY packages/core ./packages/core
+COPY packages/database ./packages/database
+COPY packages/market-engine ./packages/market-engine
+COPY packages/solana ./packages/solana
+COPY packages/concordium ./packages/concordium
+COPY packages/oracle ./packages/oracle
+COPY packages/data-providers ./packages/data-providers
+
+RUN pnpm --filter @murmur/database db:generate && pnpm --filter @murmur/runtime... build
+
+EXPOSE 4000
+
+CMD ["pnpm", "--filter", "@murmur/runtime", "start"]

@@ -80,3 +80,5 @@ export function assertDevnetGenesisHash(
 export function sha256BufferHex(data: Uint8Array): string {
   return createHash("sha256").update(data).digest("hex");
 }
+
+export * from "./hd";
