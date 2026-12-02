@@ -46,6 +46,13 @@ Persistent operational memory across all implementation parts. Read completely b
 | WSL non-interactive shell PATH | `solana-keygen: command not found` under `wsl.exe bash -c` | Non-interactive bash skips `~/.bashrc` PATH exports | Explicitly set `export PATH="${HOME}/.local/share/solana/install/active_release/bin:${HOME}/.cargo/bin:${PATH}"` in every `scripts/wsl/*.sh`. |
 | PowerShell `$()` inside `wsl.exe bash -lc "..."` | PowerShell expanded `$(...)` before passing to WSL | Double quotes in PowerShell interpolate `$(...)` | Wrap bash strings in single quotes `'...'` or put logic in LF-checked `scripts/wsl/*.sh` scripts. |
 | Anchor 1.2.2 `CpiContext::new` | `E0308: expected Pubkey, found AccountInfo` | Anchor `1.2.2` changed `CpiContext::new` first arg to `Pubkey` | Pass `ctx.accounts.system_program.key()` instead of `.to_account_info()`. |
+| Anchor 1.2.2 / Borsh 1.x enums | `You have to specify #[borsh(use_discriminant=true)] ...`; `no method named try_to_vec` | Borsh 1.8 rejects implicit explicit `= N` discriminants and removes `.try_to_vec()` | Omit explicit `= 0` values on `#[repr(u8)]` enums (rely on frozen declaration order, verified by Rust unit tests) and use `anchor_lang::prelude::borsh::to_vec(&val)` in tests. |
+| Anchor BPF 4096-byte stack frame | Large `#[derive(Accounts)]` structs risk BPF stack overflow | `ProtocolConfig` (388B) + `AgentAttestation` (199B) + `MarketRecord` (510B) on stack | Wrap large Anchor accounts in `Box<Account<'info, T>>`. |
+| PREDICT pm-AMM `SlippageExceeded (6007)` on swap quotes | `estimateSwapOutput` predicted ~17.2 YES for 5 mUSDC (actual ~9.5 YES) | On-chain `reserveYes`/`reserveNo` are stored at `lastAccrualTs`, NOT `now`; `dC_t` decay scales reserves by `lEff / lLast` before swapping | Always project `x = i80f48ToNumber(reserveYes) * (lEff / lLast)` and `y = i80f48ToNumber(reserveNo) * (lEff / lLast)` before calling `estimateSwapOutput` or SELL invariant (`y - x = L_eff * u`), then apply 200 bps fee. |
+| PREDICT `withdraw_liquidity` arg type | Passing `u64` fails deserialization | `pm_amm.json` defines `shares_to_burn` as **`u128`** (Q48 fixed-point matching `LpPosition.shares`) | Encode `shares_to_burn` as 16-byte little-endian `u128`. |
+| Browser-safe `@murmur/solana/client` without `@types/node` | `TS2580: Cannot find name 'Buffer'` when typechecking `@murmur/market-engine` | `@murmur/market-engine` intentionally omits `@types/node` to guarantee browser safety | Use standard `atob`/`btoa` for base64 and type instruction bytes via `NonNullable<ConstructorParameters<typeof TransactionInstruction>[0]["data"]>` in `@murmur/solana/client`. |
+| Circular barrel imports under `tsx` | `ReferenceError: Cannot access 'MARKET_AUTHORITY_SEED' before initialization` | Submodules importing constants from `./index` while `./index` re-exports submodules | Keep constants in `client/constants.ts` and `server/base.ts`; keep `index.ts` a cycle-free re-export barrel. |
+| `pnpm install` slow lockfile walk for workspace links | `pnpm.cmd install` spent >60s revalidating remote metadata after adding `workspace:*` | Online registry re-check for unchanged deps | Use `pnpm.cmd install --offline --filter @murmur/market-engine...` when linking internal workspace packages (finishes in ~7s). |
 
 ---
 
@@ -76,6 +83,30 @@ Persistent operational memory across all implementation parts. Read completely b
 | `oracle-beta` | `m/44'/501'/5'/0'` | `HnHfWDuJfNDexP3fjgNEQobMhw5ZuPWwuzVh24VfJayp` | `81180ea6bcd94ff67b20d04ca1597f11eca1f3c526b68391214a88d9333a38fe` | `1,000 mUSDC` (`0 SOL`) |
 | `oracle-gamma` | `m/44'/501'/6'/0'` | `9tgaxa2YJTY7kVQAKhmZ4rLnicjcxJu2nC13mFadZwGb` | `dd7488c1d7c76b44538dd6d393546fc588fbadd90fce17d205882ff368ef1af0` | `1,000 mUSDC` (`0 SOL`) |
 
+- **Confirmed Part 04 Frozen Anchor Program, Seeds, Layouts & Metrics:**
+  - **Preserved Program ID:** `A2WKX5dfcc3nNrUBgbZoYANkrGVMSBKEGkJSKLGxJk3f` (Anchor `1.2.2`, `anchor-lang` with `init-if-needed`, `murmur v0.2.0`)
+  - **Authority Mode:** `PDA` — zero-data System Program-owned `[b"market_authority", market_seed]` strictly separate from `MarketRecord`; challenge bond vault NOT initialized at market creation (lazy creation deferred to Part 10).
+  - **Frozen PDA Seeds:** `"protocol_config"`, `"agent_attestation"`, `"market_record"`, `"market_authority"`, `"oracle_vote"`, `"challenge_record"`, `"bond_vault_authority"`, `"bond_vault"`.
+  - **Frozen Account Allocation Sizes (incl. 8-byte discriminator) & Serialized Fixtures (`contracts/solana/tests/fixtures/part04-account-fixtures.json`):**
+    - `ProtocolConfig`: `388` bytes (`INIT_SPACE = 380`, `_reserved: [u8; 64]`, disc `[207, 91, 250, 28, 152, 179, 215, 209]`)
+    - `AgentAttestation`: `199` bytes (`INIT_SPACE = 191`, `_reserved: [u8; 64]`, disc `[46, 113, 52, 95, 25, 14, 49, 159]`)
+    - `MarketRecord`: `510` bytes (`INIT_SPACE = 502`, `_reserved: [u8; 64]`, disc `[94, 211, 91, 230, 184, 177, 170, 100]`)
+    - `OracleVote`: `147` bytes (`INIT_SPACE = 139`, disc `[11, 96, 183, 172, 9, 209, 48, 242]`)
+    - `ChallengeRecord`: `246` bytes (`INIT_SPACE = 238`, disc `[226, 106, 205, 134, 142, 29, 8, 81]`)
+  - **Measured Cloned-Live-Devnet Transaction Sizes & Compute Consumption:**
+    - `initialize_config`: `526` bytes, `14,367 CU`
+    - `upsert_agent_attestation`: `11,150 CU`
+    - `create_market` (split Atlas `creator` + Mint `payer` signers, PDA CPI + Metaplex metadata): **`1,100` bytes** (`<= 1,232` legacy packet limit, 132B headroom; NO v0/ALT needed), **`165,110 CU`** (`<= 400,000 CU`), dynamic rent `45,170,080` lamports on localnet / `32,462,350` lamports on Solana 4.4 devnet
+    - `swap` BUY YES (5 mUSDC, incl. off-curve PDA `creator_usdc` ATA): `776` bytes, `516,282 CU` (`50,000` micro-mUSDC creator fee verified)
+    - `swap` SELL YES (2 YES): `776` bytes, `104,145 CU` (quoted `1,033,173` vs actual `1,033,178` micro-mUSDC = 0.05 bps delta)
+    - `withdraw_liquidity` (25% LP shares): `582` bytes, `50,563 CU`
+    - `claim_winnings` unsigned builder: `617` bytes, `1,400,000 CU` limit
+  - **Verified Working Part 04 Commands:**
+    - WSL build + IDL sync: `wsl.exe bash -c 'EXPECTED_MURMUR_PROGRAM_ID=A2WKX5dfcc3nNrUBgbZoYANkrGVMSBKEGkJSKLGxJk3f /mnt/e/frontend/murmur/scripts/wsl/build-contracts.sh'`
+    - WSL Rust layout/fixture unit tests: `wsl.exe bash -c 'export PATH="/home/devil/.local/share/solana/install/active_release/bin:/home/devil/.cargo/bin:/usr/bin:/bin"; cd /home/devil/murmur-build/solana && cargo test -p murmur --lib -- --nocapture'`
+    - Localnet cloned-PREDICT + NeonDB end-to-end verification: start `scripts/wsl/start-localnet-validator.sh` in WSL, then `pnpm.cmd exec tsx scripts/verify-part04-localnet.ts`
+    - Live OrbitFlare devnet gateway + deployment gate check: `pnpm.cmd exec tsx scripts/verify-part04-devnet.ts`
+    - Devnet deploy (once deployer wallet has ~2 SOL): `wsl.exe bash -c 'ORBITFLARE_RPC_URL=... SOLANA_DEVNET_GENESIS_HASH=EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG EXPECTED_MURMUR_PROGRAM_ID=A2WKX5dfcc3nNrUBgbZoYANkrGVMSBKEGkJSKLGxJk3f /mnt/e/frontend/murmur/scripts/wsl/deploy-contracts.sh'`
 - **LF Line Ending Rule:** All `scripts/wsl/*.sh` must be LF-only (`node scripts/check-lf.mjs` verifies zero `0x0d` bytes).
 
 ---
@@ -87,6 +118,7 @@ Persistent operational memory across all implementation parts. Read completely b
 | NeonDB branch hygiene & credential rotation | **Dev verified live; branch separation & rotation recommended** | Part 03 / Pre-submission | Current `.env.local` connects live to NeonDB (`public` 18 tables + `pgboss` 13 tables isolated). Ensure a dedicated Neon branch is used for production vs dev/tests, and rotate any credentials pasted in chat before submission. |
 | Vercel deployment & public HTTPS Agent Cards | **Blocked (no Vercel project linked)** | Parts 01 / 03 / 08 | Link `apps/web` to Vercel, set `NEXT_PUBLIC_APP_URL` to the public Vercel HTTPS URL, regenerate/version the static Agent Cards if moving off `http://localhost:3000` (before any Concordium registration), re-deploy, and run `pnpm.cmd agents:bootstrap --verify-remote`. |
 | Railway runtime deployment | **Config ready (`railway.json`, `Dockerfile.runtime`); cloud project not yet linked** | Part 03 / 04 | Link Railway service to **repository root**; copy exact `AGENT_MASTER_SEED`, `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `ORBITFLARE_RPC_URL`, `ORBITFLARE_WS_URL`, `PG_BOSS_SCHEMA=pgboss`, `NEXT_PUBLIC_APP_STAGE=qa`, `ENABLE_AUTONOMOUS_EXECUTION=false`, `CORS_ALLOWED_ORIGINS` into Railway Secrets. Never regenerate `AGENT_MASTER_SEED` on Railway. |
-| Devnet SOL for smoke test, Part 04 program deploy & 7 agent wallets | **Blocked on faucet.solana.com** | Parts 02 / 04 / 07 | Fund ~0.2 devnet SOL to `Cpx9aQEn5YgYM6dyUvSs2sS6gWKZJEKdwrwqQa5b2NpY`, ~2 devnet SOL to WSL deployer `Fg7MtK8b17uJNRHKqpQP3A5R6MUVGKZDahhm2xZTV97R`, and small devnet SOL (~0.2–0.5 SOL each, especially `atlas` & `mint`) to the 7 execution agent wallets before on-chain agent transactions begin. |
+| Devnet SOL for Part 04 devnet deploy, live devnet PREDICT txs & 7 agent wallets | **Blocked (`0.000000 SOL` on devnet)** | Parts 02 / 04 / 07 | Fund ~`2 SOL` to WSL deployer `Fg7MtK8b17uJNRHKqpQP3A5R6MUVGKZDahhm2xZTV97R` (via https://faucet.solana.com) and run `scripts/wsl/deploy-contracts.sh`; fund ~`0.2–0.5 SOL` to `atlas` (`7wHfSaWD1Z7eEcKcDzwxCWaFMLRLsbr5nQLBqdZNnxJ4`), `mint` (`HFyZv2PYhydepXkQ4HnbuhBgRLaxCzAvSTLSNof56Qzo`), `bull` (`J56wN946Qv1J2pj6SbhoPV5Ndva1E3ZdHQypm1fgBCh`), and `Cpx9aQEn5YgYM6dyUvSs2sS6gWKZJEKdwrwqQa5b2NpY` for live devnet `initialize_config` + QA market create/fund/buy/sell. |
+| Full oracle lifecycle (`submit_oracle_vote`, `challenge_resolution` w/ lazy bond vault, `resolve_challenge`, `finalize_resolution` PDA CPI, `claim_challenge_bond`) | **Deferred by design (layouts & fixtures frozen in Part 04)** | Part 10 / 11 | Implement remaining handlers on preserved Program ID `A2WKX5dfcc3nNrUBgbZoYANkrGVMSBKEGkJSKLGxJk3f` and test Part 04 serialized fixture deserialization before upgrading. |
 | Concordium testnet owner account & live CIS-8004/CIS-8 registrations | **Pending HTTPS Vercel cards + owner wallet** | Part 08 | Deploy final HTTPS Agent Cards first, then register 7 agents under user's verified Concordium testnet account. |
 | Dual-submission eligibility & exact hackathon cutoffs | **Unconfirmed** | Part 13 / 15 | User to confirm Solana (Dec 8, 2026 4:00 PM ET) & Concordium (Dec 9, 2026 23:59 UTC) portals and organizer permission. |

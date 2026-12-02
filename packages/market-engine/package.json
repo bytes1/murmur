@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@murmur/core": "workspace:*"
+    "@murmur/core": "workspace:*",
+    "@murmur/solana": "workspace:*"
   },
   "devDependencies": {
     "typescript": "5.9.3"

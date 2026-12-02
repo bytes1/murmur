@@ -2,37 +2,144 @@
   "address": "A2WKX5dfcc3nNrUBgbZoYANkrGVMSBKEGkJSKLGxJk3f",
   "metadata": {
     "name": "murmur",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "spec": "0.1.0",
-    "description": "Murmur governance and PREDICT pm-AMM CPI prototype (Part 02 authority spike)"
+    "description": "Murmur foundational governance, attestation, and PREDICT pm-AMM PDA authority program (Part 04 frozen layouts)"
   },
   "instructions": [
     {
-      "name": "create_market_pda_spike",
+      "name": "create_market",
       "docs": [
-        "Part 02 authority CPI spike:",
-        "Funds a per-market zero-data System Program-owned PDA and CPIs PREDICT `initialize_market`."
+        "Creates a governed PREDICT pm-AMM binary market owned by Murmur's per-market zero-data",
+        "System Program-owned signer PDA (`[b\"market_authority\", market_seed]`) and atomically",
+        "initializes the frozen `MarketRecord` PDA (`[b\"market_record\", market_seed]`).",
+        "",
+        "Does NOT initialize a challenge bond vault; lazy bond vault initialization is deferred to Part 10."
       ],
       "discriminator": [
+        103,
         226,
-        191,
-        148,
-        215,
-        187,
-        248,
-        233,
-        141
+        97,
+        235,
+        200,
+        188,
+        251,
+        254
       ],
       "accounts": [
         {
           "name": "payer",
+          "docs": [
+            "Pays SOL rent for `market_record` and bounded SOL funding for `market_authority`.",
+            "May be identical to `creator` or a separate funding signer."
+          ],
           "writable": true,
           "signer": true
         },
         {
+          "name": "creator",
+          "docs": [
+            "Authorized execution agent with active CREATE capability attestation."
+          ],
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "creator_attestation",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  103,
+                  101,
+                  110,
+                  116,
+                  95,
+                  97,
+                  116,
+                  116,
+                  101,
+                  115,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "creator"
+              }
+            ]
+          }
+        },
+        {
+          "name": "market_record",
+          "docs": [
+            "Immutable governance & oracle state PDA (unique per `market_seed`)."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116,
+                  95,
+                  114,
+                  101,
+                  99,
+                  111,
+                  114,
+                  100
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "args.market_seed"
+              }
+            ]
+          }
+        },
+        {
           "name": "market_authority",
           "docs": [
-            "Per-market zero-data System Program-owned signer PDA."
+            "Per-market zero-data System Program-owned signer PDA for PREDICT CPI."
           ],
           "writable": true,
           "pda": {
@@ -60,18 +167,17 @@
               },
               {
                 "kind": "arg",
-                "path": "market_seed"
+                "path": "args.market_seed"
               }
             ]
           }
         },
         {
-          "name": "market",
+          "name": "upstream_market",
           "writable": true
         },
         {
-          "name": "collateral_mint",
-          "address": "3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ"
+          "name": "collateral_mint"
         },
         {
           "name": "yes_mint",
@@ -94,8 +200,7 @@
           "writable": true
         },
         {
-          "name": "predict_program",
-          "address": "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y"
+          "name": "predict_program"
         },
         {
           "name": "token_metadata_program",
@@ -106,8 +211,7 @@
           "address": "11111111111111111111111111111111"
         },
         {
-          "name": "token_program",
-          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+          "name": "token_program"
         },
         {
           "name": "rent",
@@ -116,139 +220,1370 @@
       ],
       "args": [
         {
-          "name": "market_seed",
+          "name": "args",
           "type": {
-            "array": [
-              "u8",
-              32
-            ]
+            "defined": {
+              "name": "CreateMarketArgs"
+            }
           }
-        },
-        {
-          "name": "market_id",
-          "type": "u64"
-        },
-        {
-          "name": "end_ts",
-          "type": "i64"
-        },
-        {
-          "name": "name",
-          "type": "string"
-        },
-        {
-          "name": "initial_price_bps",
-          "type": "u16"
-        },
-        {
-          "name": "authority_fund_lamports",
-          "type": "u64"
         }
       ]
     },
     {
-      "name": "resolve_market_pda_spike",
+      "name": "initialize_config",
       "docs": [
-        "Part 02 authority CPI spike:",
-        "Resolves a PDA-owned PREDICT market via `invoke_signed` after expiry.",
-        "`winning_side`: 0 = Side::Yes (sets Market.winning_side = 1), 1 = Side::No (sets = 2)."
+        "One-time initialization of the singleton `ProtocolConfig` PDA.",
+        "Pins official PREDICT pm-AMM, devnet mUSDC, classic SPL Token, and frozen `PDA` authority mode."
       ],
       "discriminator": [
-        203,
-        141,
-        44,
-        70,
-        34,
-        68,
-        0,
-        78
+        208,
+        127,
+        21,
+        1,
+        194,
+        190,
+        196,
+        70
       ],
       "accounts": [
         {
-          "name": "caller",
+          "name": "admin",
+          "writable": true,
           "signer": true
         },
         {
-          "name": "market_authority",
-          "docs": [
-            "Per-market zero-data System Program-owned signer PDA."
-          ],
+          "name": "config",
+          "writable": true,
           "pda": {
             "seeds": [
               {
                 "kind": "const",
                 "value": [
-                  109,
-                  97,
+                  112,
                   114,
-                  107,
-                  101,
-                  116,
-                  95,
-                  97,
-                  117,
-                  116,
-                  104,
                   111,
-                  114,
-                  105,
                   116,
-                  121
+                  111,
+                  99,
+                  111,
+                  108,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
                 ]
-              },
-              {
-                "kind": "arg",
-                "path": "market_seed"
               }
             ]
           }
         },
         {
-          "name": "market",
-          "writable": true
-        },
-        {
-          "name": "predict_program",
-          "address": "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y"
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
         }
       ],
       "args": [
         {
-          "name": "market_seed",
+          "name": "args",
           "type": {
-            "array": [
-              "u8",
-              32
+            "defined": {
+              "name": "InitializeConfigArgs"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "update_config",
+      "docs": [
+        "Admin-only prospective config update. Cannot mutate upstream program/mint/authority mode",
+        "and cannot alter snapshotted rules, councils, or outcomes of existing markets."
+      ],
+      "discriminator": [
+        29,
+        158,
+        252,
+        191,
+        10,
+        83,
+        219,
+        99
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "args",
+          "type": {
+            "defined": {
+              "name": "UpdateConfigArgs"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "upsert_agent_attestation",
+      "docs": [
+        "Attester-only upsert of a short-lived Concordium -> Solana `AgentAttestation`.",
+        "Enforces strictly monotonic `revision` to block stale-revision reactivation of revoked wallets."
+      ],
+      "discriminator": [
+        225,
+        217,
+        153,
+        47,
+        243,
+        148,
+        210,
+        66
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "attester",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
             ]
           }
         },
         {
-          "name": "winning_side",
-          "type": "u8"
+          "name": "attestation",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  103,
+                  101,
+                  110,
+                  116,
+                  95,
+                  97,
+                  116,
+                  116,
+                  101,
+                  115,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "args.wallet"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
         }
+      ],
+      "args": [
+        {
+          "name": "args",
+          "type": {
+            "defined": {
+              "name": "UpsertAgentAttestationArgs"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "AgentAttestation",
+      "discriminator": [
+        46,
+        113,
+        52,
+        95,
+        25,
+        14,
+        49,
+        159
+      ]
+    },
+    {
+      "name": "MarketRecord",
+      "discriminator": [
+        94,
+        211,
+        91,
+        230,
+        184,
+        177,
+        170,
+        100
+      ]
+    },
+    {
+      "name": "ProtocolConfig",
+      "discriminator": [
+        207,
+        91,
+        250,
+        28,
+        152,
+        179,
+        215,
+        209
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "AgentAttestationUpserted",
+      "discriminator": [
+        139,
+        162,
+        131,
+        121,
+        121,
+        238,
+        203,
+        231
+      ]
+    },
+    {
+      "name": "ConfigInitialized",
+      "discriminator": [
+        181,
+        49,
+        200,
+        156,
+        19,
+        167,
+        178,
+        91
+      ]
+    },
+    {
+      "name": "ConfigUpdated",
+      "discriminator": [
+        40,
+        241,
+        230,
+        122,
+        11,
+        19,
+        198,
+        194
+      ]
+    },
+    {
+      "name": "MarketCreated",
+      "discriminator": [
+        88,
+        184,
+        130,
+        231,
+        226,
+        84,
+        6,
+        58
       ]
     }
   ],
   "errors": [
     {
       "code": 6000,
+      "name": "Unauthorized",
+      "msg": "Unauthorized caller for privileged instruction"
+    },
+    {
+      "code": 6001,
+      "name": "InvalidPubkey",
+      "msg": "Invalid default or zero public key provided"
+    },
+    {
+      "code": 6002,
+      "name": "InvalidUpstreamProgram",
+      "msg": "Upstream program ID does not match verified PREDICT pm-AMM"
+    },
+    {
+      "code": 6003,
+      "name": "InvalidCollateralMint",
+      "msg": "Collateral mint does not match verified devnet mUSDC"
+    },
+    {
+      "code": 6004,
+      "name": "InvalidTokenProgram",
+      "msg": "Token program does not match verified classic SPL Token program"
+    },
+    {
+      "code": 6005,
+      "name": "InvalidTreasuryAta",
+      "msg": "Treasury collateral ATA does not match canonical SPL ATA derivation"
+    },
+    {
+      "code": 6006,
+      "name": "UnsupportedAuthorityMode",
+      "msg": "Unsupported or mismatched market authority mode"
+    },
+    {
+      "code": 6007,
+      "name": "InvalidConfigBounds",
+      "msg": "Invalid protocol window or bond configuration bounds"
+    },
+    {
+      "code": 6008,
+      "name": "CreationPaused",
+      "msg": "Market creation is currently paused by protocol config"
+    },
+    {
+      "code": 6009,
+      "name": "InvalidAttestationCommitment",
+      "msg": "Attestation identity hash or registry commitment cannot be all zeros"
+    },
+    {
+      "code": 6010,
+      "name": "InvalidCapabilityMask",
+      "msg": "Attestation capability mask is empty or contains unknown bits"
+    },
+    {
+      "code": 6011,
+      "name": "StaleAttestationRevision",
+      "msg": "Attestation revision must be strictly greater than existing revision"
+    },
+    {
+      "code": 6012,
+      "name": "InvalidAttestationWallet",
+      "msg": "Attestation wallet does not match PDA seed"
+    },
+    {
+      "code": 6013,
+      "name": "AttestationInactive",
+      "msg": "Agent attestation is inactive or revoked"
+    },
+    {
+      "code": 6014,
+      "name": "AttestationExpired",
+      "msg": "Agent attestation has expired"
+    },
+    {
+      "code": 6015,
+      "name": "MissingCapability",
+      "msg": "Agent attestation lacks required capability for this action"
+    },
+    {
+      "code": 6016,
+      "name": "InvalidMarketSeed",
+      "msg": "Market seed cannot be all zeros"
+    },
+    {
+      "code": 6017,
+      "name": "InvalidRulesHash",
+      "msg": "Market rules hash cannot be all zeros"
+    },
+    {
+      "code": 6018,
       "name": "InvalidMarketName",
       "msg": "Market name must be 1..=64 UTF-8 bytes"
     },
     {
-      "code": 6001,
+      "code": 6019,
       "name": "InvalidInitialPrice",
-      "msg": "Initial price must be 0 or 100..=9900 bps"
+      "msg": "Initial price must be 0 (50/50) or 100..=9900 bps"
     },
     {
-      "code": 6002,
+      "code": 6020,
+      "name": "InvalidEndTimestamp",
+      "msg": "Market end timestamp must be at least 300 seconds in the future"
+    },
+    {
+      "code": 6021,
+      "name": "InvalidObservationTimestamp",
+      "msg": "Observation timestamp must be at or after trading end timestamp"
+    },
+    {
+      "code": 6022,
       "name": "InvalidFundingAmount",
-      "msg": "Authority funding lamports out of bounded range"
+      "msg": "Authority funding lamports out of configured bounded range"
     },
     {
-      "code": 6003,
+      "code": 6023,
+      "name": "InvalidOracleCouncil",
+      "msg": "Oracle council must contain three distinct non-default members"
+    },
+    {
+      "code": 6024,
+      "name": "AppealAuthorityConflict",
+      "msg": "Appeal authority cannot be one of the market's three oracle voters"
+    },
+    {
+      "code": 6025,
+      "name": "InvalidUpstreamPda",
+      "msg": "Derived upstream PREDICT PDA account does not match market ID"
+    },
+    {
+      "code": 6026,
+      "name": "InvalidChallengeWindow",
+      "msg": "Challenge window is outside protocol config bounds"
+    },
+    {
+      "code": 6027,
+      "name": "InvalidLifecycleWindow",
+      "msg": "Vote or appeal window is outside safe bounds"
+    },
+    {
+      "code": 6028,
+      "name": "InvalidChallengeBond",
+      "msg": "Challenge bond amount must be strictly positive"
+    },
+    {
+      "code": 6029,
+      "name": "MathOverflow",
+      "msg": "Arithmetic overflow or underflow"
+    },
+    {
+      "code": 6030,
       "name": "InvalidWinningSide",
-      "msg": "Winning side must be 0 (Yes) or 1 (No)"
+      "msg": "Invalid winning side for upstream resolution"
+    }
+  ],
+  "types": [
+    {
+      "name": "AgentAttestation",
+      "docs": [
+        "Concordium -> Solana trusted agent attestation PDA (`[b\"agent_attestation\", wallet]`).",
+        "Strictly monotonic `revision` prevents stale replay from reactivating a revoked agent."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "version",
+            "type": "u8"
+          },
+          {
+            "name": "wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "identity_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "registry_commitment",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "capability_mask",
+            "type": "u32"
+          },
+          {
+            "name": "expires_at",
+            "type": "i64"
+          },
+          {
+            "name": "active",
+            "type": "bool"
+          },
+          {
+            "name": "revision",
+            "type": "u64"
+          },
+          {
+            "name": "updated_at",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "_reserved",
+            "type": {
+              "array": [
+                "u8",
+                64
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "AgentAttestationUpserted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "capability_mask",
+            "type": "u32"
+          },
+          {
+            "name": "revision",
+            "type": "u64"
+          },
+          {
+            "name": "active",
+            "type": "bool"
+          },
+          {
+            "name": "expires_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "AuthorityMode",
+      "docs": [
+        "Frozen authority mode enum (Part 02 decided `Pda`; `TrustedSigner` preserved for schema completeness).",
+        "NEVER reorder variants after Part 04 deployment (Borsh assigns 0, 1 in declaration order)."
+      ],
+      "repr": {
+        "kind": "rust"
+      },
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Pda"
+          },
+          {
+            "name": "TrustedSigner"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ConfigInitialized",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "attester",
+            "type": "pubkey"
+          },
+          {
+            "name": "appeal_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "treasury_wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "upstream_program",
+            "type": "pubkey"
+          },
+          {
+            "name": "collateral_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "authority_mode",
+            "type": {
+              "defined": {
+                "name": "AuthorityMode"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "ConfigUpdated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "attester",
+            "type": "pubkey"
+          },
+          {
+            "name": "appeal_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "creation_paused",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CreateMarketArgs",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market_seed",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "market_id",
+            "type": "u64"
+          },
+          {
+            "name": "end_ts",
+            "type": "i64"
+          },
+          {
+            "name": "observation_ts",
+            "type": "i64"
+          },
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "initial_price_bps",
+            "type": "u16"
+          },
+          {
+            "name": "rules_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "oracle_members",
+            "type": {
+              "array": [
+                "pubkey",
+                3
+              ]
+            }
+          },
+          {
+            "name": "challenge_window_seconds",
+            "docs": [
+              "Pass 0 to use `ProtocolConfig.default_challenge_window_seconds`."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "initial_vote_window_seconds",
+            "docs": [
+              "Pass 0 to use `ProtocolConfig.default_initial_vote_window_seconds`."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "appeal_window_seconds",
+            "docs": [
+              "Pass 0 to use `ProtocolConfig.default_appeal_window_seconds`."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "challenge_bond_micro",
+            "docs": [
+              "Pass 0 to use `ProtocolConfig.default_challenge_bond_micro`."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "authority_fund_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "is_qa_market",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "InitializeConfigArgs",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "attester",
+            "type": "pubkey"
+          },
+          {
+            "name": "appeal_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "treasury_wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "treasury_collateral_ata",
+            "type": "pubkey"
+          },
+          {
+            "name": "upstream_program",
+            "type": "pubkey"
+          },
+          {
+            "name": "collateral_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "token_program",
+            "type": "pubkey"
+          },
+          {
+            "name": "authority_mode",
+            "type": {
+              "defined": {
+                "name": "AuthorityMode"
+              }
+            }
+          },
+          {
+            "name": "min_challenge_window_seconds",
+            "type": "i64"
+          },
+          {
+            "name": "max_challenge_window_seconds",
+            "type": "i64"
+          },
+          {
+            "name": "default_challenge_window_seconds",
+            "type": "i64"
+          },
+          {
+            "name": "default_initial_vote_window_seconds",
+            "type": "i64"
+          },
+          {
+            "name": "default_appeal_window_seconds",
+            "type": "i64"
+          },
+          {
+            "name": "default_challenge_bond_micro",
+            "type": "u64"
+          },
+          {
+            "name": "max_authority_fund_lamports",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MarketCreated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market_record",
+            "type": "pubkey"
+          },
+          {
+            "name": "upstream_market",
+            "type": "pubkey"
+          },
+          {
+            "name": "upstream_market_id",
+            "type": "u64"
+          },
+          {
+            "name": "market_seed",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "creator",
+            "type": "pubkey"
+          },
+          {
+            "name": "market_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "rules_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "end_ts",
+            "type": "i64"
+          },
+          {
+            "name": "observation_ts",
+            "type": "i64"
+          },
+          {
+            "name": "is_qa_market",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MarketRecord",
+      "docs": [
+        "Per-market Murmur governance & oracle state PDA (`[b\"market_record\", market_seed]`).",
+        "Strictly separate from the zero-data System Program-owned `[b\"market_authority\", market_seed]` PDA.",
+        "All Part 10 voting, challenge, appeal, and settlement fields are frozen here in Part 04."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "version",
+            "type": "u8"
+          },
+          {
+            "name": "upstream_market",
+            "type": "pubkey"
+          },
+          {
+            "name": "upstream_market_id",
+            "type": "u64"
+          },
+          {
+            "name": "market_seed",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "creator",
+            "type": "pubkey"
+          },
+          {
+            "name": "authority_pubkey",
+            "type": "pubkey"
+          },
+          {
+            "name": "authority_bump",
+            "type": "u8"
+          },
+          {
+            "name": "authority_mode",
+            "type": {
+              "defined": {
+                "name": "AuthorityMode"
+              }
+            }
+          },
+          {
+            "name": "collateral_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "rules_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          },
+          {
+            "name": "end_ts",
+            "type": "i64"
+          },
+          {
+            "name": "observation_ts",
+            "type": "i64"
+          },
+          {
+            "name": "oracle_members",
+            "type": {
+              "array": [
+                "pubkey",
+                3
+              ]
+            }
+          },
+          {
+            "name": "appeal_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "quorum",
+            "type": "u8"
+          },
+          {
+            "name": "yes_votes",
+            "type": "u8"
+          },
+          {
+            "name": "no_votes",
+            "type": "u8"
+          },
+          {
+            "name": "abstentions",
+            "type": "u8"
+          },
+          {
+            "name": "proposed_outcome",
+            "type": {
+              "defined": {
+                "name": "OutcomeChoice"
+              }
+            }
+          },
+          {
+            "name": "proposed_at",
+            "type": "i64"
+          },
+          {
+            "name": "final_outcome",
+            "type": {
+              "defined": {
+                "name": "OutcomeChoice"
+              }
+            }
+          },
+          {
+            "name": "challenge_window_seconds",
+            "type": "i64"
+          },
+          {
+            "name": "challenge_deadline",
+            "type": "i64"
+          },
+          {
+            "name": "initial_vote_window_seconds",
+            "type": "i64"
+          },
+          {
+            "name": "initial_vote_deadline",
+            "type": "i64"
+          },
+          {
+            "name": "appeal_window_seconds",
+            "type": "i64"
+          },
+          {
+            "name": "appeal_deadline",
+            "type": "i64"
+          },
+          {
+            "name": "challenge_bond_micro",
+            "type": "u64"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "MarketStatus"
+              }
+            }
+          },
+          {
+            "name": "settled",
+            "type": "bool"
+          },
+          {
+            "name": "settled_at",
+            "type": "i64"
+          },
+          {
+            "name": "upstream_winning_side",
+            "type": "u8"
+          },
+          {
+            "name": "is_qa_market",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "_reserved",
+            "type": {
+              "array": [
+                "u8",
+                64
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "MarketStatus",
+      "docs": [
+        "Frozen on-chain MarketRecord lifecycle status enum (spec v3.1 section 6.1 & 6.3).",
+        "OPEN/AWAITING_EVIDENCE/VOTING sub-stages are derived from chain clock + timestamps.",
+        "NEVER reorder variants after Part 04 deployment (Borsh assigns 0..=6 in declaration order)."
+      ],
+      "repr": {
+        "kind": "rust"
+      },
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Open"
+          },
+          {
+            "name": "Proposed"
+          },
+          {
+            "name": "Disputed"
+          },
+          {
+            "name": "Reviewed"
+          },
+          {
+            "name": "Escalated"
+          },
+          {
+            "name": "Finalized"
+          },
+          {
+            "name": "Settled"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OutcomeChoice",
+      "docs": [
+        "Frozen binary outcome + abstention representation used by votes, proposals, and final outcomes.",
+        "`Yes` (1) and `No` (2) match PREDICT's stored `Market.winning_side` convention;",
+        "PREDICT `resolve_market` CPI explicitly translates `Yes -> 0`, `No -> 1`."
+      ],
+      "repr": {
+        "kind": "rust"
+      },
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Unset"
+          },
+          {
+            "name": "Yes"
+          },
+          {
+            "name": "No"
+          },
+          {
+            "name": "Unknown"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ProtocolConfig",
+      "docs": [
+        "Global protocol configuration singleton PDA (`[b\"protocol_config\"]`).",
+        "Admin can update prospective defaults/pauses, but can NEVER arbitrarily resolve markets."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "version",
+            "type": "u8"
+          },
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "attester",
+            "type": "pubkey"
+          },
+          {
+            "name": "appeal_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "treasury_wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "treasury_collateral_ata",
+            "type": "pubkey"
+          },
+          {
+            "name": "upstream_program",
+            "type": "pubkey"
+          },
+          {
+            "name": "collateral_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "token_program",
+            "type": "pubkey"
+          },
+          {
+            "name": "authority_mode",
+            "type": {
+              "defined": {
+                "name": "AuthorityMode"
+              }
+            }
+          },
+          {
+            "name": "creation_paused",
+            "type": "bool"
+          },
+          {
+            "name": "min_challenge_window_seconds",
+            "type": "i64"
+          },
+          {
+            "name": "max_challenge_window_seconds",
+            "type": "i64"
+          },
+          {
+            "name": "default_challenge_window_seconds",
+            "type": "i64"
+          },
+          {
+            "name": "default_initial_vote_window_seconds",
+            "type": "i64"
+          },
+          {
+            "name": "default_appeal_window_seconds",
+            "type": "i64"
+          },
+          {
+            "name": "default_challenge_bond_micro",
+            "type": "u64"
+          },
+          {
+            "name": "max_authority_fund_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "_reserved",
+            "type": {
+              "array": [
+                "u8",
+                64
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "UpdateConfigArgs",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "attester",
+            "type": "pubkey"
+          },
+          {
+            "name": "appeal_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "treasury_wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "treasury_collateral_ata",
+            "type": "pubkey"
+          },
+          {
+            "name": "creation_paused",
+            "type": "bool"
+          },
+          {
+            "name": "min_challenge_window_seconds",
+            "type": "i64"
+          },
+          {
+            "name": "max_challenge_window_seconds",
+            "type": "i64"
+          },
+          {
+            "name": "default_challenge_window_seconds",
+            "type": "i64"
+          },
+          {
+            "name": "default_initial_vote_window_seconds",
+            "type": "i64"
+          },
+          {
+            "name": "default_appeal_window_seconds",
+            "type": "i64"
+          },
+          {
+            "name": "default_challenge_bond_micro",
+            "type": "u64"
+          },
+          {
+            "name": "max_authority_fund_lamports",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "UpsertAgentAttestationArgs",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "identity_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "registry_commitment",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "capability_mask",
+            "type": "u32"
+          },
+          {
+            "name": "expires_at",
+            "type": "i64"
+          },
+          {
+            "name": "active",
+            "type": "bool"
+          },
+          {
+            "name": "revision",
+            "type": "u64"
+          }
+        ]
+      }
     }
   ]
 }

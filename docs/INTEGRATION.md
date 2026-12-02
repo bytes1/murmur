@@ -1,6 +1,6 @@
 # Murmur Integration Record
 
-Updated after **Part 03 — Database, Persistent Runtime and Deterministic Agent Bootstrap**. Every item distinguishes locally verified, cloned-binary verified, live devnet/testnet/NeonDB verified, and blocked external gates. Never commit secrets or API keys here.
+Updated after **Part 04 — PREDICT Market Engine Adapter, Foundational Anchor Program & HTTP RPC Gateway**. Every item distinguishes locally verified, cloned-binary verified, live devnet/testnet/NeonDB verified, and blocked external gates. Never commit secrets or API keys here.
 
 ---
 
@@ -129,7 +129,36 @@ Updated after **Part 03 — Database, Persistent Runtime and Deterministic Agent
 
 ---
 
-## 7. Pinned Workspace Dependencies & Toolchain
+## 7. Foundational Anchor Governance, PREDICT Adapter & HTTP RPC Gateway (Part 04)
+
+- **Preserved Murmur Anchor Program ID:** `A2WKX5dfcc3nNrUBgbZoYANkrGVMSBKEGkJSKLGxJk3f` (`contracts/solana/programs/murmur`, Anchor `1.2.2`, `murmur v0.2.0`)
+  - **Implemented Part 04 Handlers:** `initialize_config`, `update_config`, `upsert_agent_attestation`, `create_market` (frozen `PDA` authority mode; zero-data System Program-owned `[b"market_authority", market_seed]` CPI into PREDICT `initialize_market`; NO challenge bond vault initialized during creation).
+  - **Frozen Account Layouts & Serialized Upgrade Compatibility Fixtures (`contracts/solana/tests/fixtures/part04-account-fixtures.json`):**
+    - `ProtocolConfig` (`388` bytes, `64B _reserved`), `AgentAttestation` (`199` bytes, `64B _reserved`), `MarketRecord` (`510` bytes, `64B _reserved`), `OracleVote` (`147` bytes), `ChallengeRecord` (`246` bytes).
+    - Verified via Rust `cargo test -p murmur --lib` (`3/3` tests passing) AND Vitest TypeScript Borsh round-trip deserialization (`tests/part04-governance-adapter-gateway.test.ts`).
+- **Cloned-Live-Devnet PREDICT + Metaplex + Compiled Murmur + Live NeonDB End-to-End Verification (`scripts/verify-part04-localnet.ts` — PASSED):**
+  - `initialize_config`: `14,367 CU`, `526 bytes`; non-canonical treasury ATA & unauthorized `update_config` rejected.
+  - `upsert_agent_attestation`: `11,150 CU`; unauthorized non-attester, stale revision replay (`rev <= existing`), revoked attestation (`active=false`), and non-CREATE capability (`TRADE`-only Bull) all rejected on-chain.
+  - `create_market` (split Atlas `creator` + Mint `payer` signers, PDA CPI + Metaplex metadata): **`165,110 CU`**, **`1,100 bytes`** (fits legacy 1,232-byte Solana packet with 132 bytes headroom; NO v0/ALT required), dynamic rent `45,170,080` lamports; verified `510`-byte `MarketRecord`, immutable `rulesHash`, zero-data System Program-owned `market_authority` PDA, `PREDICT Market.authority === market_authority`, zero challenge bond vault, appeal-authority/council conflict rejection, and duplicate market rejection (both on-chain and NeonDB `GovernedMarketService`).
+  - Separate Mint `deposit_liquidity` (`50 mUSDC`): published NeonDB `Market` with reconciled `liquidityMicro = 50_000_000`; duplicate retry skipped cleanly via `TransactionIntent` + `TreasuryAllocation`.
+  - Full `PredictAmmMarketEngine` (`MarketEngine`) lifecycle over pure HTTP JSON-RPC (zero WebSockets):
+    - **BUY YES (`5 mUSDC`):** quoted `9,247,584`, actual `9,511,516` YES, exact `50,000` micro-mUSDC (1%) creator fee credited to off-curve PDA `creator_usdc` ATA (`516,282 CU`, `776 bytes`).
+    - **Slippage protection:** excessive `minOutMicro` rejected on-chain (`SlippageExceeded 6007`).
+    - **SELL YES (`2 YES`):** quoted `1,033,173` vs actual `1,033,178` micro-mUSDC (0.05 bps delta; `104,145 CU`, `776 bytes`).
+    - **BUY NO (`4 mUSDC`) & SELL NO (`1.5 NO`):** executed cleanly (`197,679 CU` / `103,831 CU`).
+    - **LP `withdraw_liquidity` (25% shares):** burned `Q48` LP shares (`50,563 CU`, `582 bytes`), credited YES + NO tokens to Mint.
+    - **`buildClaim` unsigned tx:** verified `617 bytes` (`<= 1,232`), `1,400,000 CU` (redemption execution itself remains untested/deferred until Part 10–11 settlement).
+    - **Unsupported mechanisms (`ORDERBOOK`, `HYBRID`):** explicitly rejected by `MarketEngineRegistry` (`UnsupportedMechanismError`).
+- **Live OrbitFlare Devnet HTTP RPC Gateway Verification (`scripts/verify-part04-devnet.ts` — PASSED):**
+  - `POST /api/rpc` verified live against OrbitFlare Devnet (`blockHeight: 516,832,224`, `getGenesisHash` verified & cached, disallowed `requestAirdrop` denied `-32601`, `getSignatureStatuses` `searchTransactionHistory: true` sanitized to `false` with zero OrbitFlare `-32011` error).
+  - Live devnet dynamic `create_market` rent calculated via `getMinimumBalanceForRentExemption`: `exactRentLamports = 27,462,350`, `fundedLamports = 32,462,350` (reflecting Solana devnet 4.4 rent schedule + `20,000,000` Metaplex creation fees + `5,000,000` headroom).
+- **Blocked Live Devnet Write Gate (Devnet SOL Required):**
+  - `murmur` program (`A2WKX5dfcc3nNrUBgbZoYANkrGVMSBKEGkJSKLGxJk3f`) is NOT yet deployed on Solana devnet because WSL deployer `Fg7MtK8b17uJNRHKqpQP3A5R6MUVGKZDahhm2xZTV97R` and execution agents (`atlas`, `mint`, `bull`, `bear`) all currently hold `0.000000 SOL` on devnet (and devnet RPC airdrops return `410 Gone`).
+  - Once funded via `https://faucet.solana.com`, run `scripts/wsl/deploy-contracts.sh` and initialize/verify on live devnet.
+
+---
+
+## 8. Pinned Workspace Dependencies & Toolchain
 
 - **Windows Node / pnpm:** Node `>=22.0.0` (verified `v25.2.1`), `pnpm@10.27.0`, `typescript@5.9.3`, `vitest@3.2.4`, `tsx@4.23.15`
 - **Database (`@murmur/database`):** `prisma@7.10.1`, `@prisma/client@7.10.1`, `@prisma/adapter-pg@7.10.1`, `pg@8.23.1`
@@ -141,7 +170,7 @@ Updated after **Part 03 — Database, Persistent Runtime and Deterministic Agent
 
 ---
 
-## 8. Hackathon Deadlines & Eligibility Gate (User Confirmation Required)
+## 9. Hackathon Deadlines & Eligibility Gate (User Confirmation Required)
 
 - **Solana Perps & Prediction Markets Hackathon:** Publicly listed deadline **Dec 8, 2026 at 4:00 PM ET (9:00 PM UTC / Dec 9 02:30 IST)** — reconfirm exact cutoff in the submission portal.
 - **Concordium Trusted Agents Hackathon (Encode Club):** Advertised deadline **Dec 9, 2026 at 23:59 UTC (Dec 10 05:29 IST)** — reconfirm in the Encode Club dashboard.

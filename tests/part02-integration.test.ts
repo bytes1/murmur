@@ -46,7 +46,7 @@ describe("Part 02 frozen authority, PREDICT devnet, and Concordium testnet verif
     expect(DEFAULT_HTTP_CONFIRMATION_POLICY.searchTransactionHistory).toBe(false);
   });
 
-  it("matches generated Anchor IDL Program ID and spike instructions", () => {
+  it("matches generated Anchor IDL preserved Program ID and governed PDA market instructions", () => {
     const idlPath = resolve(
       ROOT,
       "packages/solana/src/client/generated/murmur.json",
@@ -58,8 +58,9 @@ describe("Part 02 frozen authority, PREDICT devnet, and Concordium testnet verif
     };
     expect(idl.address).toBe(MURMUR_PROGRAM_ID);
     const names = idl.instructions.map((ix) => ix.name);
-    expect(names).toContain("create_market_pda_spike");
-    expect(names).toContain("resolve_market_pda_spike");
+    expect(names).toContain("initialize_config");
+    expect(names).toContain("upsert_agent_attestation");
+    expect(names).toContain("create_market");
   });
 
   it("records verified Concordium testnet CIS-8004, CIS-8, and solana-ed25519 binding config", () => {
