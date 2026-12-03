@@ -21,7 +21,7 @@ export default async function MarketDetailPage({
         <div>
           <div className="flex items-center gap-2">
             <Badge variant="outline" className="font-mono text-[10px]">
-              MARKET DETAIL SHELL
+              MARKET DETAIL
             </Badge>
             <span className="font-mono text-xs text-muted-foreground">{id}</span>
           </div>
@@ -49,21 +49,22 @@ export default async function MarketDetailPage({
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
             No governed market with identifier <code className="text-foreground">{id}</code> is
-            indexed yet. Live market lookup and PREDICT quotes connect in Parts 04 and 06.
+            indexed yet. Live market lookup and PREDICT pm-AMM quotes appear automatically once
+            published on Solana devnet.
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Trade Panel (Part 06)</CardTitle>
+            <CardTitle className="text-base">Trade Panel</CardTitle>
             <CardDescription>
               Signed user transactions via HTTP-only RPC gateway
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-xs text-muted-foreground">
             <p>
-              Binary YES / NO swaps, fee-aware quotes, slippage guards, and mUSDC claim flows are
-              disabled in the Part 01 shell.
+              Binary YES / NO swaps, fee-aware quotes, slippage guards, and mUSDC claim flows
+              activate once wallet connection and live governed markets are enabled.
             </p>
           </CardContent>
         </Card>

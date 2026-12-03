@@ -29,7 +29,7 @@ export default function RootLayout({
               mainnet deployment.
             </p>
             <p className="font-mono text-[11px] text-muted-foreground">
-              Stage: {publicEnv.appStage.toUpperCase()} · Autonomous execution: SERVER-GATED
+              {publicEnv.appStage === "qa" ? "QA environment" : "Public testnet"}
             </p>
           </div>
         </footer>

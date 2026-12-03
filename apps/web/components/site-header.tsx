@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Compass, Layers, Scale, ShieldCheck, Wallet } from "lucide-react";
+import { Compass, Layers, Newspaper, Scale, ShieldCheck, Wallet } from "lucide-react";
 import type { AppStage } from "@murmur/core";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -12,7 +12,8 @@ const NAV_LINKS = [
   { href: "/markets/crypto", label: "Markets", icon: Layers },
   { href: "/oracle", label: "Oracle Tribunal", icon: Scale },
   { href: "/agents", label: "Agent Embassy", icon: ShieldCheck },
-  { href: "/portfolio", label: "Portfolio", icon: Wallet },
+  { href: "/news-guild", label: "News Guild", icon: Newspaper },
+  { href: "/portfolio", label: "Treasury", icon: Wallet },
 ] as const;
 
 export function SiteHeader({ appStage }: { appStage: AppStage }) {
@@ -70,14 +71,14 @@ export function SiteHeader({ appStage }: { appStage: AppStage }) {
             href="/portfolio"
             className="inline-flex h-7 items-center rounded-md border border-border bg-secondary px-2.5 text-xs font-medium text-secondary-foreground transition hover:bg-secondary/80"
           >
-            Wallet (Part 06)
+            Wallet
           </Link>
         </div>
       </div>
 
       <nav
         aria-label="Mobile navigation"
-        className="flex items-center gap-1 overflow-x-auto border-t border-border/60 px-3 py-1.5 md:hidden"
+        className="flex items-center gap-1 overflow-x-auto border-t border-border/60 px-3 py-1.5 [scrollbar-width:none] md:hidden [&::-webkit-scrollbar]:hidden"
       >
         {NAV_LINKS.map(({ href, label }) => {
           const active =

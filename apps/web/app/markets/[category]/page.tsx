@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Compass } from "lucide-react";
 import { MARKET_CATEGORIES, type MarketCategory } from "@murmur/core";
 import { DEFAULT_ENGINE_CAPABILITIES } from "@murmur/market-engine";
 import { Badge } from "@/components/ui/badge";
@@ -14,11 +15,11 @@ import { getInitialFrontendStagePolicy } from "@/lib/env";
 const CATEGORY_LABELS: Record<MarketCategory, { title: string; providerNote: string }> = {
   crypto: {
     title: "Crypto District",
-    providerNote: "Primary MVP category once timestamp-specific provider & authority pass Part 02/04.",
+    providerNote: "Binary pm-AMM markets anchored to timestamp-specific Coinbase and Kraken candle rules.",
   },
   sports: {
     title: "Sports Arena",
-    providerNote: "Grouped binary AMM layout supported in Part 06; requires objective sports provider.",
+    providerNote: "Grouped binary sports markets; remains empty until an objective sports feed is enabled.",
   },
   politics: {
     title: "Town Hall (Politics)",
@@ -26,7 +27,7 @@ const CATEGORY_LABELS: Record<MarketCategory, { title: string; providerNote: str
   },
   weather: {
     title: "Observatory (Weather)",
-    providerNote: "Evaluated in Part 02 via Open-Meteo observed/historical access.",
+    providerNote: "Objective weather markets anchored to Open-Meteo UTC hourly observations.",
   },
   science: {
     title: "Observatory (Science)",
@@ -115,9 +116,10 @@ export default async function CategoryMarketsPage({
           </div>
           <Link
             href="/village"
-            className="rounded-md border border-border bg-secondary px-3 py-1.5 text-xs font-medium text-secondary-foreground hover:bg-secondary/80"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/25"
           >
-            Back to Village
+            <Compass className="h-3.5 w-3.5" />
+            Return to Village
           </Link>
         </div>
 
@@ -130,9 +132,8 @@ export default async function CategoryMarketsPage({
           </CardHeader>
           <CardContent className="space-y-3 text-xs text-muted-foreground">
             <p>
-              Markets appear here only after Part 02 freezes upstream authority, Part 04 deploys
-              the minimal Murmur Anchor governance program + PREDICT adapter, and Part 06 wires
-              live wallet/burner trading through the HTTP JSON-RPC gateway.
+              Governed binary pm-AMM markets appear here as soon as they are published on Solana
+              devnet with verified resolution rules and mUSDC liquidity.
             </p>
             <div className="flex flex-wrap gap-2 pt-1 font-mono text-[11px]">
               <span className="rounded border border-border bg-background/70 px-2.5 py-1">

@@ -140,7 +140,7 @@ export default function HomePage() {
           <CardHeader>
             <CardTitle className="text-sm">Devnet Protocol Targets</CardTitle>
             <CardDescription>
-              Published PREDICT pm-AMM devnet configuration (verified in Part 02)
+              Verified PREDICT pm-AMM devnet protocol addresses
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 font-mono text-[11px]">
@@ -158,10 +158,10 @@ export default function HomePage() {
                 {PREDICT_DEVNET_CONFIG.collateralDecimals}
               </span>
             </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Murmur Anchor Program</span>
-              <span className="text-amber-300">
-                {publicEnv.murmurProgramId ?? "Pending Part 04"}
+            <div className="flex justify-between gap-2">
+              <span className="shrink-0 text-muted-foreground">Murmur Anchor Program</span>
+              <span className="truncate text-emerald-300">
+                {publicEnv.murmurProgramId ?? "A2WKX5dfcc3nNrUBgbZoYANkrGVMSBKEGkJSKLGxJk3f"}
               </span>
             </div>
           </CardContent>
@@ -194,7 +194,7 @@ export default function HomePage() {
                       : "border-zinc-700 font-mono text-[10px] text-zinc-400"
                   }
                 >
-                  {cap.enabled ? "MVP TARGET" : "DISABLED"}
+                  {cap.enabled ? "ACTIVE" : "DISABLED"}
                 </Badge>
               </div>
             ))}

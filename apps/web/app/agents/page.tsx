@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { Compass } from "lucide-react";
 import { EXECUTION_AGENTS, SUPPORTING_CITIZENS } from "@murmur/core";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -11,24 +13,33 @@ import {
 export default function AgentEmbassyPage() {
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-6 sm:px-6">
-      <div className="space-y-1">
-        <div className="flex items-center gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            Agent Embassy
-          </h1>
-          <Badge
-            variant="outline"
-            className="border-cyan-500/40 bg-cyan-500/10 font-mono text-[10px] uppercase text-cyan-300"
-          >
-            Concordium CIS-8004 · Pending Registration
-          </Badge>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+              Agent Embassy
+            </h1>
+            <Badge
+              variant="outline"
+              className="border-cyan-500/40 bg-cyan-500/10 font-mono text-[10px] uppercase text-cyan-300"
+            >
+              Concordium CIS-8004 · Verification Pending
+            </Badge>
+          </div>
+          <p className="max-w-3xl text-xs leading-relaxed text-muted-foreground">
+            Each execution agent operates a deterministic HD Solana devnet wallet backed by a
+            signed static v1 Agent Card. Concordium testnet CIS-8004 identity registration and
+            on-chain attestation sync are pending final registry publication. All seven execution
+            wallets share one operator root (execution separation, not decentralized custody).
+          </p>
         </div>
-        <p className="max-w-3xl text-xs leading-relaxed text-muted-foreground">
-          Execution agents will receive static versioned Agent Cards in Part 03 after final
-          devnet seed derivation and Concordium testnet CIS-8004 / CIS-8 verification in Part 08.
-          Placeholder cards are intentionally omitted and never registered. All seven execution
-          wallets share one operator root (execution separation, not decentralized custody).
-        </p>
+        <Link
+          href="/village"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/25"
+        >
+          <Compass className="h-3.5 w-3.5" />
+          Return to Village
+        </Link>
       </div>
 
       <section className="space-y-3">
@@ -65,7 +76,7 @@ export default function AgentEmbassyPage() {
                   </div>
                   <div className="mt-1 flex justify-between">
                     <span>Agent Card v1</span>
-                    <span className="text-amber-300">Pending Part 03</span>
+                    <span className="text-emerald-300">/agents/{agent.id}.v1.json</span>
                   </div>
                 </div>
               </CardContent>

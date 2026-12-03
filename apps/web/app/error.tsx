@@ -18,7 +18,7 @@ export default function RootError({
         Something went wrong while rendering this view
       </h1>
       <p className="text-sm text-zinc-400">
-        {error.message || "An unexpected client or shell rendering error occurred."}
+        {error.message || "An unexpected client rendering error occurred."}
       </p>
       <div className="flex flex-wrap items-center gap-3 pt-2">
         <button
