@@ -152,9 +152,7 @@ Updated after **Part 04 — PREDICT Market Engine Adapter, Foundational Anchor P
 - **Live OrbitFlare Devnet HTTP RPC Gateway Verification (`scripts/verify-part04-devnet.ts` — PASSED):**
   - `POST /api/rpc` verified live against OrbitFlare Devnet (`blockHeight: 516,832,224`, `getGenesisHash` verified & cached, disallowed `requestAirdrop` denied `-32601`, `getSignatureStatuses` `searchTransactionHistory: true` sanitized to `false` with zero OrbitFlare `-32011` error).
   - Live devnet dynamic `create_market` rent calculated via `getMinimumBalanceForRentExemption`: `exactRentLamports = 27,462,350`, `fundedLamports = 32,462,350` (reflecting Solana devnet 4.4 rent schedule + `20,000,000` Metaplex creation fees + `5,000,000` headroom).
-- **Blocked Live Devnet Write Gate (Devnet SOL Required):**
-  - `murmur` program (`A2WKX5dfcc3nNrUBgbZoYANkrGVMSBKEGkJSKLGxJk3f`) is NOT yet deployed on Solana devnet because WSL deployer `Fg7MtK8b17uJNRHKqpQP3A5R6MUVGKZDahhm2xZTV97R` and execution agents (`atlas`, `mint`, `bull`, `bear`) all currently hold `0.000000 SOL` on devnet (and devnet RPC airdrops return `410 Gone`).
-  - Once funded via `https://faucet.solana.com`, run `scripts/wsl/deploy-contracts.sh` and initialize/verify on live devnet.
+- **Blocked live devnet write gate:** The Murmur program (`A2WKX5dfcc3nNrUBgbZoYANkrGVMSBKEGkJSKLGxJk3f`) and `ProtocolConfig` remain absent. The Part 06 check found 5 devnet SOL at the WSL deployer `Fg7MtK8b17uJNRHKqpQP3A5R6MUVGKZDahhm2xZTV97R` and 0 SOL at Atlas, Mint and Bull. Run the preserved-ID deployment and initialization, then fund the authorized agents as needed for market creation.
 
 ---
 
@@ -175,3 +173,10 @@ Updated after **Part 04 — PREDICT Market Engine Adapter, Foundational Anchor P
 - **Solana Perps & Prediction Markets Hackathon:** Publicly listed deadline **Dec 8, 2026 at 4:00 PM ET (9:00 PM UTC / Dec 9 02:30 IST)** — reconfirm exact cutoff in the submission portal.
 - **Concordium Trusted Agents Hackathon (Encode Club):** Advertised deadline **Dec 9, 2026 at 23:59 UTC (Dec 10 05:29 IST)** — reconfirm in the Encode Club dashboard.
 - **Dual-submission eligibility:** **UNCONFIRMED** — user must confirm written dual-submission permission with both organizers and disclose both submissions honestly.
+
+## 10. Part 06 human devnet trading
+
+- Wallet Standard account discovery and signatures use `@wallet-standard/app`, `@wallet-standard/features` and `@solana/wallet-standard-features`. The client requests signatures for the explicit devnet chain. Murmur keeps human signing keys in the user's external wallet.
+- The Hono runtime checks the centralized QA policy and proves wallet ownership. Swap requests use the existing PREDICT adapter for the verified mUSDC mint and market account. The runtime simulates, records the signed intent in Neon and broadcasts through private OrbitFlare. `/api/rpc` accepts reads, simulation and HTTP status queries. Raw broadcast through the public gateway is disabled to preserve application-side QA enforcement. PREDICT's permissionless upstream program can still be called directly through other RPC providers.
+- Read-only observations during Part 06 confirmed devnet genesis, the executable PREDICT program and the Neon-backed QA market directory. The Murmur executable, `ProtocolConfig` and any published QA market were absent. There are no Part 06 real faucet, buy or sell signatures. The earlier Part 02 live faucet receipt remains a historical integration result.
+- The portfolio uses live canonical SOL, collateral and outcome accounts. The chart reads persisted snapshots and shows an empty state when verified history is unavailable. Indexed volume and P&L wait for Part 09.

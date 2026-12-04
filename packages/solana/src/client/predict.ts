@@ -149,6 +149,20 @@ function assertDiscriminator(
   }
 }
 
+export function encodeBase58(bytes: Uint8Array): string {
+  const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  let leadingZeros = 0;
+  while (leadingZeros < bytes.length && bytes[leadingZeros] === 0) leadingZeros++;
+  let value = 0n;
+  for (const byte of bytes) value = (value << 8n) + BigInt(byte);
+  let result = "";
+  while (value > 0n) {
+    result = alphabet[Number(value % 58n)]! + result;
+    value /= 58n;
+  }
+  return "1".repeat(leadingZeros) + result;
+}
+
 export function decodeBase64ToBytes(base64: string): Uint8Array {
   const binary = atob(base64);
   const out = new Uint8Array(binary.length);

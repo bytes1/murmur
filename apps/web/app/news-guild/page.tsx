@@ -42,7 +42,7 @@ export default function NewsGuildPage() {
 
         <Link
           href="/village"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/25"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/15 px-3 py-1.5 text-xs font-medium text-primary transition hover:bg-primary/25"
         >
           <Compass className="h-3.5 w-3.5" />
           Return to Village
@@ -90,7 +90,7 @@ export default function NewsGuildPage() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="rounded-lg border border-border/80 bg-background/60 p-3">
               <div className="flex items-center gap-1.5 font-medium text-foreground">
-                <Radio className="h-3.5 w-3.5 text-emerald-400" />
+                <Radio className="h-3.5 w-3.5 text-primary" />
                 Verified Upstream Data Feeds
               </div>
               <p className="mt-1 text-[11px]">
@@ -100,7 +100,7 @@ export default function NewsGuildPage() {
             </div>
             <div className="rounded-lg border border-border/80 bg-background/60 p-3">
               <div className="flex items-center gap-1.5 font-medium text-foreground">
-                <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+                <Sparkles className="h-3.5 w-3.5 text-trading-warn" />
                 Autonomous Publishing Pipeline
               </div>
               <p className="mt-1 text-[11px]">
@@ -113,7 +113,7 @@ export default function NewsGuildPage() {
           <div className="pt-1">
             <Link
               href="/markets/crypto"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400 hover:text-emerald-300"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:text-foreground"
             >
               <ArrowLeft className="h-3.5 w-3.5 rotate-180" />
               Inspect Crypto District markets

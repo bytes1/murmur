@@ -1,0 +1,88 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { explorer, useTradingClock, useTradingQuery, type MarketDetail as MarketData } from "./market-data";
+import { MarketEmptyState } from "./market-browser";
+import { categoryLabel, TradingLayout } from "./trading-layout";
+import { ProbabilityChart } from "./probability-chart";
+import { percent, TradeDock, units, type TradeSelection } from "./trade-panel";
+
+const formatDate = (iso: string) => new Date(iso).toLocaleString();
+
+export function MarketDetail({ id, initialTrade }: { id: string; initialTrade?: "YES" | "NO" }) {
+  const data = useTradingQuery<{ market: MarketData }>(`/api/markets/${encodeURIComponent(id)}`);
+  const now = useTradingClock();
+  const [selection, setSelection] = useState<TradeSelection | null>(null);
+  const [dismissed, setDismissed] = useState(false);
+  const market = data.data?.market;
+  const outcome = market?.live?.resolvedOutcome ?? (market?.winningSide === 1 ? "YES" : market?.winningSide === 2 ? "NO" : null);
+  const closed = !!market && (outcome !== null || market.onchainStatus !== "OPEN" || Date.parse(market.tradingEndAtUtc) <= now);
+  const effective = selection ?? (!dismissed && market && !closed && initialTrade ? { id: market.id, title: market.title, side: initialTrade, action: "SELL" as const } : null);
+  const lastSnapshot = market?.history.at(-1);
+  return <TradingLayout category={market?.category ?? ""}>
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_286px] xl:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="min-w-0 space-y-3">
+        <Link href={`/markets/${market?.category ?? "trending"}`} className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"><ArrowLeft className="size-3.5" />{market ? categoryLabel(market.category) : "Markets"}</Link>
+        {data.loading && <div className="h-36 animate-pulse rounded-md bg-secondary/45" aria-busy="true" aria-label="Loading market" />}
+        {data.error && <MarketEmptyState title="Market unavailable"><p>{data.error}</p><Button variant="outline" size="sm" className="mt-2" onClick={data.retry}>Retry</Button></MarketEmptyState>}
+        {market && <>
+          <header className="rounded-md border bg-trading-surface p-3.5">
+            <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+              <span>{categoryLabel(market.category)}</span><span>{market.mechanism === "AMM" ? "PREDICT pm-AMM" : market.mechanism}</span>
+              <span>{outcome ? `Resolved ${outcome}` : market.onchainStatus === "DISPUTED" ? "Disputed" : closed ? "Awaiting resolution" : "Open"}</span>
+              {market.stage === "qa" && <span className="text-trading-warn">QA</span>}
+            </div>
+            <h1 className="mt-1 text-xl leading-snug font-semibold sm:text-2xl">{market.title}</h1>
+            <p className="mt-1 text-sm text-muted-foreground">{market.description}</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {(["YES", "NO"] as const).map((side) => <Button key={side} variant="outline" disabled={closed}
+                className={side === "YES" ? "bg-trading-yes/10 text-trading-yes hover:bg-trading-yes/18" : "bg-trading-no/10 text-trading-no hover:bg-trading-no/18"}
+                onClick={() => setSelection({ id: market.id, title: market.title, side })}>
+                {side} {percent(side === "YES" ? market.live?.yesPriceBps ?? lastSnapshot?.yesPriceBps : market.live?.noPriceBps ?? lastSnapshot?.noPriceBps)}
+              </Button>)}
+            </div>
+            {!market.live && <p className="mt-2 text-xs text-trading-warn">Live devnet state is unavailable{lastSnapshot ? ". Showing the last verified prices." : "."}</p>}
+          </header>
+          <ProbabilityChart history={market.history} current={market.live?.yesPriceBps} />
+          <section className="rounded-md border bg-trading-surface p-3.5">
+            <h2 className="mb-2 text-sm font-semibold">Market information</h2>
+            <dl className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
+              <div><dt className="text-muted-foreground">Creator</dt><dd className="mt-0.5">{market.proposer.solanaPublicKey
+                ? <a href={explorer(`address/${market.proposer.solanaPublicKey}`)} className="text-primary" target="_blank" rel="noreferrer">{market.proposer.name}</a>
+                : market.proposer.name}</dd></div>
+              <div><dt className="text-muted-foreground">Identity</dt><dd className="mt-0.5">{market.proposer.concordiumStatus === "VERIFIED_ACTIVE" && market.proposer.concordiumVerifiedAt ? `Concordium verified ${formatDate(market.proposer.concordiumVerifiedAt)}` : "No active Concordium verification"}</dd></div>
+              <div><dt className="text-muted-foreground">Created</dt><dd className="mt-0.5">{formatDate(market.createdAt)}</dd></div>
+              <div><dt className="text-muted-foreground">Trading ends</dt><dd className="mt-0.5">{formatDate(market.tradingEndAtUtc)}</dd></div>
+              <div><dt className="text-muted-foreground">Observation time</dt><dd className="mt-0.5">{formatDate(market.observationAtUtc)}</dd></div>
+              <div><dt className="text-muted-foreground">{market.live ? "Collateral in vault" : "Last recorded liquidity"}</dt><dd className="mt-0.5">{units(market.live?.liquidityMicro ?? market.liquidityMicro)} mUSDC</dd></div>
+              <div><dt className="text-muted-foreground">Swap fee</dt><dd className="mt-0.5">2% of the mUSDC leg</dd></div>
+              <div><dt className="text-muted-foreground">Market authority</dt><dd className="mt-0.5">{market.authorityMode === "PDA" ? "Murmur program-derived authority" : "Restricted settlement signer"}</dd></div>
+              <div><dt className="text-muted-foreground">Oracle record</dt><dd className="mt-0.5">{market.oracleStatus?.toLowerCase().replaceAll("_", " ") ?? "No oracle record"}</dd></div>
+              <div><dt className="text-muted-foreground">Collateral mint</dt><dd className="mt-0.5"><a className="text-primary" href={explorer(`address/${market.collateralMint}`)} target="_blank" rel="noreferrer">Devnet mUSDC</a></dd></div>
+              <div><dt className="text-muted-foreground">Volume</dt><dd className="mt-0.5">Full trade history unavailable</dd></div>
+            </dl>
+            <a href={explorer(`address/${market.chainAddress}`)} target="_blank" rel="noreferrer" className="mt-3 flex w-fit items-center gap-1 text-xs text-primary">Market on Solana Explorer <ArrowUpRight className="size-3" /></a>
+          </section>
+          <details className="rounded-md border bg-trading-surface p-3.5">
+            <summary className="cursor-pointer text-sm font-semibold">Resolution rules</summary>
+            <div className="mt-2 space-y-2 text-xs text-muted-foreground">
+              <p className="break-all">Rules hash <code>{market.rulesHash}</code></p>
+              <p className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2">{market.canonicalRulesText || JSON.stringify(market.resolutionRules, null, 2)}</p>
+            </div>
+          </details>
+          <section className="rounded-md border bg-trading-surface p-3.5">
+            <h2 className="mb-2 text-sm font-semibold">Indexed trades</h2>
+            {market.trades.length ? market.trades.map((trade) =>
+              <a className="flex flex-wrap justify-between gap-2 border-t py-2 text-xs hover:text-primary" key={`${trade.signature}-${trade.instructionIndex}`} href={explorer(`tx/${trade.signature}`)} target="_blank" rel="noreferrer">
+                <span>{trade.direction}</span><span>{formatDate(trade.executedAtUtc)}</span>
+              </a>) : <p className="text-xs text-muted-foreground">No verified trade history is available yet.</p>}
+          </section>
+        </>}
+      </div>
+      <TradeDock selection={effective} onClose={() => { setSelection(null); setDismissed(true); }} />
+    </div>
+  </TradingLayout>;
+}

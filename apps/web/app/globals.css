@@ -87,9 +87,49 @@
   --sidebar-border: rgba(148, 163, 184, 0.14);
   --sidebar-ring: #10b981;
   --trading-yes: #10b981;
-  --trading-no: #f43f5e;
-  --trading-warn: #f59e0b;
+  --trading-no: #fda4af;
+  --trading-warn: #f4c46a;
   --trading-surface: #0b1018;
+  --chart-grid: #17212d;
+}
+
+:root:not(.dark) {
+  --background: #f5f7f3;
+  --foreground: #172621;
+  --card: #ffffff;
+  --card-foreground: #172621;
+  --popover: #ffffff;
+  --popover-foreground: #172621;
+  --primary: #087456;
+  --primary-foreground: #ffffff;
+  --secondary: #e6eee8;
+  --secondary-foreground: #22382c;
+  --muted: #ebf0eb;
+  --muted-foreground: #4e635a;
+  --accent: #e3f1e9;
+  --accent-foreground: #16382a;
+  --destructive: #ae283e;
+  --border: #d5dfd7;
+  --input: #b6c7bb;
+  --ring: #087456;
+  --chart-1: #087456;
+  --chart-2: #ae283e;
+  --chart-3: #176e96;
+  --chart-4: #6953a2;
+  --chart-5: #916014;
+  --sidebar: #edf2ec;
+  --sidebar-foreground: #22382c;
+  --sidebar-primary: #087456;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e2ece5;
+  --sidebar-accent-foreground: #16382a;
+  --sidebar-border: #d5dfd7;
+  --sidebar-ring: #087456;
+  --trading-yes: #087456;
+  --trading-no: #ac314b;
+  --trading-warn: #80500f;
+  --trading-surface: #ffffff;
+  --chart-grid: #e4ebe5;
 }
 
 @layer base {
@@ -106,10 +146,25 @@
 
   html {
     @apply font-sans;
+    color-scheme: light;
+  }
+
+  html.dark {
     color-scheme: dark;
   }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wallet-dialog[open] {
+    animation: wallet-dialog-in 140ms ease-out both;
+  }
+
+  @keyframes wallet-dialog-in {
+    from { opacity: 0; transform: translateY(5px) scale(0.99); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
 }

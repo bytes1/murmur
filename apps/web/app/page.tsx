@@ -24,13 +24,13 @@ export default function HomePage() {
         <div className="flex flex-wrap items-center gap-2">
           <Badge
             variant="outline"
-            className="border-amber-500/40 bg-amber-500/10 font-mono text-[11px] uppercase tracking-wider text-amber-300"
+            className="border-trading-warn/40 bg-trading-warn/10 font-mono text-[11px] uppercase tracking-wider text-trading-warn"
           >
             Stage: {stagePolicy.frontendStage} · Testnet Only
           </Badge>
           <Badge
             variant="outline"
-            className="border-emerald-500/40 bg-emerald-500/10 font-mono text-[11px] text-emerald-300"
+            className="border-primary/40 bg-primary/10 font-mono text-[11px] text-primary"
           >
             Solana Devnet · PREDICT pm-AMM
           </Badge>
@@ -92,7 +92,7 @@ export default function HomePage() {
           </h2>
           <Link
             href="/village"
-            className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400 hover:text-emerald-300"
+            className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-foreground"
           >
             Open full village view
             <ArrowRight className="h-3.5 w-3.5" />
@@ -105,7 +105,7 @@ export default function HomePage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-sm">
-              <ShieldAlert className="h-4 w-4 text-amber-400" />
+              <ShieldAlert className="h-4 w-4 text-trading-warn" />
               Release Policy & Stage Gate
             </CardTitle>
             <CardDescription>
@@ -115,11 +115,11 @@ export default function HomePage() {
           <CardContent className="space-y-2 font-mono text-xs">
             <div className="flex justify-between">
               <span className="text-muted-foreground">Frontend Stage</span>
-              <span className="text-amber-300 uppercase">{stagePolicy.frontendStage}</span>
+              <span className="text-trading-warn uppercase">{stagePolicy.frontendStage}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Public Trading</span>
-              <span className="text-rose-300">
+              <span className="text-destructive">
                 {stagePolicy.canSubmitNewTrade ? "ENABLED" : "GATED"}
               </span>
             </div>
@@ -131,7 +131,7 @@ export default function HomePage() {
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Position Recovery</span>
-              <span className="text-emerald-300">ALWAYS PRESERVED</span>
+              <span className="text-primary">ALWAYS PRESERVED</span>
             </div>
           </CardContent>
         </Card>
@@ -160,7 +160,7 @@ export default function HomePage() {
             </div>
             <div className="flex justify-between gap-2">
               <span className="shrink-0 text-muted-foreground">Murmur Anchor Program</span>
-              <span className="truncate text-emerald-300">
+              <span className="truncate text-primary">
                 {publicEnv.murmurProgramId ?? "A2WKX5dfcc3nNrUBgbZoYANkrGVMSBKEGkJSKLGxJk3f"}
               </span>
             </div>
@@ -190,7 +190,7 @@ export default function HomePage() {
                   variant="outline"
                   className={
                     cap.enabled
-                      ? "border-emerald-500/40 bg-emerald-500/10 font-mono text-[10px] text-emerald-300"
+                      ? "border-primary/40 bg-primary/10 font-mono text-[10px] text-primary"
                       : "border-zinc-700 font-mono text-[10px] text-zinc-400"
                   }
                 >

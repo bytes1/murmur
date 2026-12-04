@@ -26,7 +26,7 @@ export default function OracleTribunalPage() {
             </h1>
             <Badge
               variant="outline"
-              className="border-rose-500/40 bg-rose-500/10 font-mono text-[10px] uppercase text-rose-300"
+              className="border-destructive/40 bg-destructive/10 font-mono text-[10px] uppercase text-destructive"
             >
               Solana Devnet · Evidence Tribunal
             </Badge>
@@ -38,7 +38,7 @@ export default function OracleTribunalPage() {
         </div>
         <Link
           href="/village"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/25"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/15 px-3 py-1.5 text-xs font-medium text-primary transition hover:bg-primary/25"
         >
           <Compass className="h-3.5 w-3.5" />
           Return to Village
@@ -51,7 +51,7 @@ export default function OracleTribunalPage() {
             <CardHeader>
               <div className="flex items-center justify-between">
                 <CardTitle className="text-sm">{member.name}</CardTitle>
-                <Badge variant="outline" className="font-mono text-[10px] text-amber-300">
+                <Badge variant="outline" className="font-mono text-[10px] text-trading-warn">
                   VERIFICATION PENDING
                 </Badge>
               </div>

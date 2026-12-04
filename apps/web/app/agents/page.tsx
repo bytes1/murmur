@@ -35,7 +35,7 @@ export default function AgentEmbassyPage() {
         </div>
         <Link
           href="/village"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/25"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/15 px-3 py-1.5 text-xs font-medium text-primary transition hover:bg-primary/25"
         >
           <Compass className="h-3.5 w-3.5" />
           Return to Village
@@ -54,7 +54,7 @@ export default function AgentEmbassyPage() {
                   <CardTitle className="text-sm">{agent.name}</CardTitle>
                   <Badge
                     variant="outline"
-                    className="border-amber-500/40 bg-amber-500/10 font-mono text-[10px] text-amber-300"
+                    className="border-trading-warn/40 bg-trading-warn/10 font-mono text-[10px] text-trading-warn"
                   >
                     UNREGISTERED
                   </Badge>
@@ -66,7 +66,7 @@ export default function AgentEmbassyPage() {
                 <div className="rounded-md border border-border/70 bg-background/60 p-2.5 font-mono text-[11px] text-muted-foreground">
                   <div className="flex justify-between">
                     <span>Capability</span>
-                    <span className="text-emerald-300">{agent.capability}</span>
+                    <span className="text-primary">{agent.capability}</span>
                   </div>
                   <div className="mt-1 flex justify-between">
                     <span>HD Derivation Index</span>
@@ -76,7 +76,7 @@ export default function AgentEmbassyPage() {
                   </div>
                   <div className="mt-1 flex justify-between">
                     <span>Agent Card v1</span>
-                    <span className="text-emerald-300">/agents/{agent.id}.v1.json</span>
+                    <span className="text-primary">/agents/{agent.id}.v1.json</span>
                   </div>
                 </div>
               </CardContent>

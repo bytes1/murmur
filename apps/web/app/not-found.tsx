@@ -3,7 +3,7 @@ import Link from "next/link";
 export default function NotFound() {
   return (
     <div className="mx-auto flex min-h-[60vh] w-full max-w-2xl flex-col items-start justify-center gap-4 px-6 py-16">
-      <span className="rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 font-mono text-xs uppercase tracking-wider text-amber-300">
+      <span className="rounded border border-trading-warn/40 bg-trading-warn/10 px-2.5 py-1 font-mono text-xs uppercase tracking-wider text-trading-warn">
         404 · Route Not Found
       </span>
       <h1 className="text-2xl font-semibold tracking-tight text-zinc-100">

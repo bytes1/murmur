@@ -14,6 +14,7 @@ export interface RpcGatewayOptions {
   readonly rateLimitPerMinute?: number;
   readonly upstreamTimeoutMs?: number;
   readonly maxRateLimitRetries?: number;
+  readonly readOnly?: boolean;
 }
 
 interface JsonRpcRequest {
@@ -50,7 +51,7 @@ function makeRpcError(
   return { jsonrpc: "2.0", id, error: { code, message } };
 }
 
-function validateAndSanitizeRpcItem(item: unknown):
+function validateAndSanitizeRpcItem(item: unknown, readOnly = false):
   | { ok: true; request: JsonRpcRequest }
   | { ok: false; response: JsonRpcResponse } {
   if (!item || typeof item !== "object" || Array.isArray(item)) {
@@ -67,7 +68,7 @@ function validateAndSanitizeRpcItem(item: unknown):
   }
 
   const method = rec.method.trim();
-  if (!ALLOWED_METHODS.has(method)) {
+  if (!ALLOWED_METHODS.has(method) || (readOnly && method === "sendTransaction")) {
     return {
       ok: false,
       response: makeRpcError(
@@ -344,7 +345,7 @@ export function createRpcGatewayHandler(options: RpcGatewayOptions) {
 
       const responses = await Promise.all(
         parsed.map(async (item) => {
-          const check = validateAndSanitizeRpcItem(item);
+          const check = validateAndSanitizeRpcItem(item, options.readOnly);
           if (!check.ok) return check.response;
           return forwardSingleToUpstream(check.request);
         }),
@@ -352,7 +353,7 @@ export function createRpcGatewayHandler(options: RpcGatewayOptions) {
       return c.json(responses, 200);
     }
 
-    const check = validateAndSanitizeRpcItem(parsed);
+    const check = validateAndSanitizeRpcItem(parsed, options.readOnly);
     if (!check.ok) {
       const status = check.response.error?.code === -32601 ? 403 : 400;
       return c.json(check.response, status);

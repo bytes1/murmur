@@ -11,7 +11,7 @@ export default function RootError({
 }) {
   return (
     <div className="mx-auto flex min-h-[60vh] w-full max-w-2xl flex-col items-start justify-center gap-4 px-6 py-16">
-      <span className="rounded border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 font-mono text-xs uppercase tracking-wider text-rose-300">
+      <span className="rounded border border-destructive/40 bg-destructive/10 px-2.5 py-1 font-mono text-xs uppercase tracking-wider text-destructive">
         Runtime Error
       </span>
       <h1 className="text-2xl font-semibold tracking-tight text-zinc-100">

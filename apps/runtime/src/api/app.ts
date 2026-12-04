@@ -11,10 +11,7 @@ import {
   readRecentPublicActivityEvents,
   type MurmurDatabase,
 } from "@murmur/database";
-import {
-  createDefaultMarketEngineRegistry,
-  type MarketReference,
-} from "@murmur/market-engine";
+import { createDefaultMarketEngineRegistry } from "@murmur/market-engine";
 import {
   FROZEN_MARKET_AUTHORITY_MODE,
   HttpSolanaRpcClient,
@@ -26,6 +23,7 @@ import type { RuntimeConfig } from "../config";
 import type { DurableSchedulerStatus } from "../scheduler/boss";
 import { createRpcGatewayHandler } from "./rpc-gateway";
 import { createPublicActivitySseStream, parseEventCursor } from "./sse";
+import { createHumanTradingApp, publicMarketWhere, marketReference, readMarketState } from "./human-trading";
 
 export interface RuntimeDependencyProbe {
   getOrbitFlareStatus(): Promise<{
@@ -52,9 +50,12 @@ export function createRuntimeApp(params: {
     fetchImpl: params.rpcFetchImpl,
   });
   const engineRegistry = createDefaultMarketEngineRegistry({ rpc: serverRpc });
+  const engine = engineRegistry.resolveOrReject("AMM");
+  const marketStateCache = new Map<string, { expires: number; state: ReturnType<typeof readMarketState> }>();
   const rpcGatewayHandler = createRpcGatewayHandler({
     upstreamRpcUrl: config.orbitflareRpcUrl,
     fetchImpl: params.rpcFetchImpl,
+    readOnly: true,
   });
 
   app.use(
@@ -213,17 +214,22 @@ export function createRuntimeApp(params: {
     const category = c.req.query("category")?.trim().toLowerCase();
     const markets = await db.prisma.market.findMany({
       where: {
-        isSmokeTest: false,
-        publishedAt: { not: null },
+        ...publicMarketWhere(config.appStage),
         ...(category ? { category } : {}),
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 100,
       select: {
         id: true,
         upstreamMarketId: true,
         chainAddress: true,
         authorityMode: true,
+        marketRecordPda: true,
+        authorityAddress: true,
+        collateralMint: true,
+        yesMint: true,
+        noMint: true,
+        vaultAddress: true,
         category: true,
         title: true,
         upstreamShortName: true,
@@ -235,17 +241,35 @@ export function createRuntimeApp(params: {
         winningSide: true,
         liquidityMicro: true,
         publishedAt: true,
+        createdAt: true,
+        proposal: { select: { sourceEventId: true, sourceEvent: { select: { title: true } }, description: true, selectedMechanism: true, proposerAgent: { select: { name: true, solanaPublicKey: true } } } },
+        priceSnapshots: { take: 1, orderBy: { capturedAtUtc: "desc" }, select: { yesPriceBps: true, noPriceBps: true, capturedAtUtc: true } },
       },
     });
 
+    const now = Date.now();
+    for (const [id, cached] of marketStateCache) if (cached.expires <= now) marketStateCache.delete(id);
+    const currentStates = await Promise.allSettled(markets.slice(0, 8).map((market) => {
+      const cached = marketStateCache.get(market.id);
+      if (cached) return cached.state;
+      const state = readMarketState(engine, market);
+      if (marketStateCache.size < 64) marketStateCache.set(market.id, { state, expires: now + 20_000 });
+      return state;
+    }));
     return c.json({
       stage: config.appStage,
-      markets: markets.map((m) => ({
+      markets: markets.map(({ priceSnapshots, ...m }, index) => {
+        const result = currentStates[index];
+        const live = result?.status === "fulfilled" ? result.value : null;
+        return {
         ...m,
+        liquidityMicro: live?.liquidityMicro ?? m.liquidityMicro,
+        winningSide: live?.resolvedOutcome === "YES" ? 1 : live?.resolvedOutcome === "NO" ? 2 : m.winningSide,
+        snapshot: live ? { yesPriceBps: live.yesPriceBps, noPriceBps: live.noPriceBps, capturedAtUtc: new Date(now).toISOString() } : priceSnapshots[0] ?? null,
         tradingEndAtUtc: m.tradingEndAtUtc.toISOString(),
         observationAtUtc: m.observationAtUtc.toISOString(),
         publishedAt: m.publishedAt?.toISOString() ?? null,
-      })),
+      }; }),
     });
   });
 
@@ -259,11 +283,13 @@ export function createRuntimeApp(params: {
   });
 
   app.post("/api/rpc", rpcGatewayHandler);
+  app.route("/", createHumanTradingApp({ config, db, rpc: serverRpc, engine, bootLocked: () => probes.getBootAssertion().mode === "mismatch_locked" }));
 
   app.get("/api/markets/:id", async (c) => {
     const id = c.req.param("id");
     const market = await db.prisma.market.findFirst({
       where: {
+        ...publicMarketWhere(config.appStage),
         OR: [{ id }, { chainAddress: id }, { upstreamMarketId: id }],
       },
       include: {
@@ -276,9 +302,12 @@ export function createRuntimeApp(params: {
             selectedMechanism: true,
             mechanismRationale: true,
             policyVersion: true,
+            proposerAgent: { select: { name: true, solanaPublicKey: true, concordiumStatus: true, concordiumVerifiedAt: true } },
           },
         },
-        resolution: true,
+        resolution: { select: { status: true } },
+        priceSnapshots: { take: 250, orderBy: { capturedAtUtc: "desc" }, select: { yesPriceBps: true, noPriceBps: true, capturedAtUtc: true } },
+        trades: { take: 25, orderBy: { executedAtUtc: "desc" }, select: { signature: true, instructionIndex: true, direction: true, amountInMicro: true, amountOutMicro: true, executedAtUtc: true } },
       },
     });
 
@@ -286,6 +315,7 @@ export function createRuntimeApp(params: {
       return c.json({ error: "Market not found" }, 404);
     }
 
+    const live = await readMarketState(engine, market).catch(() => null);
     return c.json({
       market: {
         id: market.id,
@@ -303,9 +333,13 @@ export function createRuntimeApp(params: {
         title: market.title,
         upstreamShortName: market.upstreamShortName,
         description: market.proposal.description,
+        proposer: market.proposal.proposerAgent,
+        mechanism: market.proposal.selectedMechanism,
+        createdAt: market.createdAt.toISOString(),
         rulesHash: market.rulesHash,
         canonicalRulesText: market.proposal.canonicalRulesText,
         resolutionRules: market.proposal.resolutionRulesJson,
+        oracleStatus: market.resolution?.status ?? null,
         tradingEndAtUtc: market.tradingEndAtUtc.toISOString(),
         observationAtUtc: market.observationAtUtc.toISOString(),
         stage: market.stage,
@@ -313,6 +347,9 @@ export function createRuntimeApp(params: {
         winningSide: market.winningSide,
         liquidityMicro: market.liquidityMicro,
         publishedAt: market.publishedAt?.toISOString() ?? null,
+        live,
+        history: market.priceSnapshots.reverse(),
+        trades: market.trades,
       },
     });
   });
@@ -322,10 +359,7 @@ export function createRuntimeApp(params: {
     const sideParam = c.req.query("side")?.toUpperCase();
     const actionParam = c.req.query("action")?.toUpperCase();
     const amountMicroParam = c.req.query("amountInMicro");
-    const slippageBpsParam = Number.parseInt(
-      c.req.query("maxSlippageBps") ?? "100",
-      10,
-    );
+    const slippageBpsParam = Number(c.req.query("maxSlippageBps") ?? "100");
 
     if (sideParam !== "YES" && sideParam !== "NO") {
       return c.json({ error: 'Query param "side" must be YES or NO' }, 400);
@@ -333,13 +367,14 @@ export function createRuntimeApp(params: {
     if (actionParam !== "BUY" && actionParam !== "SELL") {
       return c.json({ error: 'Query param "action" must be BUY or SELL' }, 400);
     }
-    if (!amountMicroParam) {
+    if (!amountMicroParam || amountMicroParam.length > 20) {
       return c.json({ error: 'Query param "amountInMicro" is required' }, 400);
     }
 
     let amountInMicro: bigint;
     try {
       amountInMicro = decimalStringToMicro(amountMicroParam);
+      if (amountInMicro <= 0n || amountInMicro > 0xffff_ffff_ffff_ffffn) throw new RangeError();
     } catch {
       return c.json(
         { error: 'Query param "amountInMicro" must be an unsigned integer string' },
@@ -349,6 +384,7 @@ export function createRuntimeApp(params: {
 
     const market = await db.prisma.market.findFirst({
       where: {
+        ...publicMarketWhere(config.appStage),
         OR: [{ id }, { chainAddress: id }, { upstreamMarketId: id }],
       },
     });
@@ -356,15 +392,10 @@ export function createRuntimeApp(params: {
       return c.json({ error: "Market not found" }, 404);
     }
 
-    const engine = engineRegistry.resolveOrReject("AMM");
-    const ref: MarketReference = {
-      engineId: engine.id,
-      mechanism: "AMM",
-      marketId: market.upstreamMarketId,
-      upstreamAddress: market.chainAddress,
-      marketRecordPda: market.marketRecordPda ?? undefined,
-      authorityAddress: market.authorityAddress,
-    };
+    if (!Number.isInteger(slippageBpsParam) || slippageBpsParam < 0 || slippageBpsParam > 500) {
+      return c.json({ error: "Slippage must be between 0 and 500 basis points." }, 400);
+    }
+    const ref = marketReference(engine, market);
 
     try {
       const quote = await engine.getQuote({
@@ -372,9 +403,7 @@ export function createRuntimeApp(params: {
         side: sideParam,
         action: actionParam,
         amountInMicro,
-        maxSlippageBps: Number.isInteger(slippageBpsParam)
-          ? slippageBpsParam
-          : 100,
+        maxSlippageBps: slippageBpsParam,
       });
       return c.json({
         quote: {
@@ -392,9 +421,9 @@ export function createRuntimeApp(params: {
           quotedAtUnix: quote.quotedAtUnix,
         },
       });
-    } catch (err) {
+    } catch {
       return c.json(
-        { error: err instanceof Error ? err.message : "Failed to compute quote" },
+        { error: "A devnet quote is unavailable. Check the market status or try again." },
         400,
       );
     }

@@ -13,3 +13,6 @@ ignoredBuiltDependencies:
   - bigint-buffer
   - bufferutil
   - utf-8-validate
+
+patchedDependencies:
+  '@react-three/fiber@9.8.2': patches/@react-three__fiber@9.8.2.patch

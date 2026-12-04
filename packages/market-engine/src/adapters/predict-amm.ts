@@ -176,6 +176,12 @@ export class PredictAmmMarketEngine implements MarketEngine {
     }
     const raw = decodeBase64ToBytes(acc.value.data[0]);
     const market = decodePredictMarketAccount(raw);
+    if (market.marketId.toString(10) !== ref.marketId ||
+        !derivePredictMarketPda(market.marketId, this.programId).equals(marketPubkey) ||
+        market.collateralMint.toBase58() !== PREDICT_DEVNET_CONFIG.collateralMint ||
+        (ref.authorityAddress && market.authority.toBase58() !== ref.authorityAddress)) {
+      throw new Error("PREDICT market identity, collateral, or authority does not match this reference.");
+    }
     return { slot: acc.slot, market, marketPubkey };
   }
 

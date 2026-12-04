@@ -1,33 +1,14 @@
 import { Keypair, Transaction, TransactionInstruction } from "@solana/web3.js";
 import {
   confirmTransactionHttpOnly,
+  encodeBase58,
   encodeBytesToBase64,
   measureAndAssertLegacyTxSize,
   type HttpConfirmationPolicy,
   type HttpSolanaRpcClient,
 } from "../client/index";
 
-const BASE58_ALPHABET =
-  "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-
-export function encodeBase58(bytes: Uint8Array): string {
-  if (bytes.length === 0) return "";
-  let leadingZeros = 0;
-  while (leadingZeros < bytes.length && bytes[leadingZeros] === 0) {
-    leadingZeros++;
-  }
-  let value = 0n;
-  for (let i = 0; i < bytes.length; i++) {
-    value = (value << 8n) | BigInt(bytes[i]!);
-  }
-  let encoded = "";
-  while (value > 0n) {
-    const rem = Number(value % 58n);
-    encoded = BASE58_ALPHABET[rem]! + encoded;
-    value /= 58n;
-  }
-  return "1".repeat(leadingZeros) + encoded;
-}
+export { encodeBase58 } from "../client/index";
 
 export type PersistedTransactionStatus =
   | "PREPARED"

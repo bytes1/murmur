@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { SiteHeader } from "@/components/site-header";
 import { getPublicEnv } from "@/lib/env";
+import { WalletProvider } from "@/features/trading/wallet-provider";
+import { themeBootstrap } from "@/lib/theme";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -17,11 +19,14 @@ export default function RootLayout({
   const publicEnv = getPublicEnv();
 
   return (
-    <html lang="en" className="dark h-full antialiased">
+    <html lang="en" className="dark h-full antialiased" suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: themeBootstrap }} /></head>
       <body className="flex min-h-full flex-col bg-background text-foreground">
-        <SiteHeader appStage={publicEnv.appStage} />
-        <main className="flex-1">{children}</main>
-        <footer className="border-t border-border/80 bg-[#090d14]">
+        <WalletProvider>
+          <SiteHeader appStage={publicEnv.appStage} />
+          <main className="flex-1">{children}</main>
+        </WalletProvider>
+        <footer className="border-t border-border/80 bg-sidebar">
           <div className="mx-auto flex w-full max-w-7xl flex-col gap-2 px-4 py-5 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <p>
               Murmur runs strictly on <span className="text-foreground">Solana devnet</span>{" "}
