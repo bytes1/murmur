@@ -18,6 +18,9 @@ import { createRuntimeApp } from "./api/app";
 import { loadLocalEnvFallback, parseRuntimeConfig } from "./config";
 import { evaluateRuntimeRequestPolicy, loadRuntimeStageConfig } from "./policies/index";
 import { MurmurDurableScheduler } from "./scheduler/boss";
+import { parseWorkflowConfig } from "./workflows/config";
+import { createFinancialWorkflow } from "./workflows/finance";
+import { registerMarketWorkflow } from "./workflows/index";
 
 export function createRuntimeBootstrapSummary(
   env: Record<string, string | undefined> = process.env,
@@ -92,6 +95,7 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
   };
 
   const config = parseRuntimeConfig(mergedEnv);
+  const workflowConfig = parseWorkflowConfig(mergedEnv);
   const db = createMurmurDatabase(config.database, {
     onPoolError: (poolKind, err) => {
       console.warn(
@@ -159,10 +163,19 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
 
   // 4. Start pg-boss on Neon direct connection in isolated pgboss schema
   const scheduler = new MurmurDurableScheduler(config.database);
-  await scheduler.start({
-    enableAutonomousSchedules:
-      config.autonomousExecutionEnabled && bootAssertion.schedulingEnabled,
-  });
+  try {
+    await scheduler.start({
+      enableAutonomousSchedules: bootAssertion.schedulingEnabled &&
+        evaluateRuntimeRequestPolicy({ config: loadRuntimeStageConfig(mergedEnv) }).canRunAutonomousExecution,
+    });
+    await registerMarketWorkflow({ scheduler, db, config: workflowConfig, stage: config.appStage,
+      locked: bootAssertion.mode === "mismatch_locked",
+      finance: createFinancialWorkflow({ db, runtime: config, config: workflowConfig, boot: bootAssertion }) });
+  } catch {
+    await scheduler.stop().catch(() => undefined);
+    await db.disconnect();
+    throw new Error("Durable workflow initialization failed.");
+  }
 
   let cachedChainProbe = chainProbe;
   let lastChainProbeAt = Date.now();
@@ -199,7 +212,7 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
   const shutdown = async (signalName: string) => {
     console.log(`[@murmur/runtime] Received ${signalName}; shutting down cleanly...`);
     server.close();
-    await Promise.allSettled([scheduler.stop(), db.disconnect()]);
+    try { await scheduler.stop(); } finally { await db.disconnect(); }
   };
 
   process.once("SIGINT", () => {

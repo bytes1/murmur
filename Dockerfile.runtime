@@ -15,6 +15,7 @@ RUN corepack enable && corepack prepare pnpm@10.27.0 --activate
 WORKDIR /app
 
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json ./
+COPY patches ./patches
 COPY apps/runtime/package.json ./apps/runtime/
 COPY packages/core/package.json ./packages/core/
 COPY packages/database/package.json ./packages/database/
@@ -24,7 +25,7 @@ COPY packages/concordium/package.json ./packages/concordium/
 COPY packages/oracle/package.json ./packages/oracle/
 COPY packages/data-providers/package.json ./packages/data-providers/
 
-RUN pnpm install --frozen-lockfile --filter @murmur/runtime... --filter @murmur/database
+RUN pnpm install --frozen-lockfile --prod=false --filter @murmur/runtime... --filter @murmur/database
 
 COPY apps/runtime ./apps/runtime
 COPY packages/core ./packages/core

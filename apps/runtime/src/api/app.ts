@@ -298,6 +298,7 @@ export function createRuntimeApp(params: {
             description: true,
             canonicalRulesText: true,
             resolutionRulesJson: true,
+            sourceEvent: { select: { providerId: true, title: true } },
             preferredMechanism: true,
             selectedMechanism: true,
             mechanismRationale: true,
@@ -315,7 +316,9 @@ export function createRuntimeApp(params: {
       return c.json({ error: "Market not found" }, 404);
     }
 
-    const live = await readMarketState(engine, market).catch(() => null);
+    const [live, initialPrice] = await Promise.all([readMarketState(engine, market).catch(() => null),
+      db.prisma.priceSnapshot.findFirst({ where: { marketId: market.id, capturedAtUtc: { gte: market.publishedAt! } },
+        orderBy: [{ capturedAtUtc: "asc" }, { id: "asc" }], select: { yesPriceBps: true, noPriceBps: true } })]);
     return c.json({
       market: {
         id: market.id,
@@ -339,6 +342,8 @@ export function createRuntimeApp(params: {
         rulesHash: market.rulesHash,
         canonicalRulesText: market.proposal.canonicalRulesText,
         resolutionRules: market.proposal.resolutionRulesJson,
+        sourceEvent: market.proposal.sourceEvent,
+        initialPrice,
         oracleStatus: market.resolution?.status ?? null,
         tradingEndAtUtc: market.tradingEndAtUtc.toISOString(),
         observationAtUtc: market.observationAtUtc.toISOString(),
@@ -447,11 +452,12 @@ export function createRuntimeApp(params: {
         db.prisma,
         cursor,
         limitParam,
+        config.appStage,
       );
       return c.json({ events });
     }
 
-    const events = await readRecentPublicActivityEvents(db.prisma, limitParam);
+    const events = await readRecentPublicActivityEvents(db.prisma, limitParam, config.appStage);
     return c.json({ events });
   });
 
@@ -473,6 +479,7 @@ export function createRuntimeApp(params: {
       prisma: db.prisma,
       initialCursor,
       signal: c.req.raw.signal,
+      stage: config.appStage,
     });
 
     return new Response(stream, {

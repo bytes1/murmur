@@ -27,3 +27,6 @@ Murmur combines a client-only 3D village and trading UI with a durable Node.js a
    - LLMs propose research/markets/strategies; deterministic TypeScript policy and on-chain Anchor rules enforce identity, budgets, slippage, deadlines, quorum, escrow, and settlement.
 8. **Expandable 3D village + dark trading vertical slice**:
    - Client-only dynamic WebGL canvas (`apps/web/features/village`) with accessible 2D fallback and reduced-motion mode, plus clean dark trading hub shells (`apps/web/app/markets/[category]`, `/market/[id]`, `/oracle`, `/agents`, `/portfolio`).
+9. **Durable discovery and market publication**:
+   - Neon records provider evidence, structured research, canonical proposals, treasury reservations, transaction intents and stage-scoped activity. pg-boss wakes the workflow and recovers due tasks independently of the web client.
+   - Keeper authorizes financial work through the shared stage policy and confirmed devnet attestations. Mint publishes after registration and funding reconcile against the chain. [Part 07 workflow and contracts](AGENT_WORKFLOWS.md)

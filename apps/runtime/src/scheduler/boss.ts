@@ -4,6 +4,9 @@ import { withNeonRetry, type NeonDatabaseConfig } from "@murmur/database";
 export const MURMUR_QUEUES = Object.freeze({
   HEARTBEAT: "murmur.system.heartbeat",
   SCOUT_DISCOVER: "murmur.scout.discover",
+  ECHO_DISCOVER: "murmur.echo.discover",
+  MARKET_PIPELINE: "murmur.market.pipeline",
+  MARKET_RECOVER: "murmur.market.recover",
   MARKET_CREATE: "murmur.market.create",
   MARKET_FUND: "murmur.market.fund",
   TRADE_EXECUTE: "murmur.trade.execute",

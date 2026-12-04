@@ -121,6 +121,7 @@ export class SolanaTransactionManager {
         };
       }
 
+      let unresolvedExpiredSignature = false;
       if (
         existing.signature &&
         (existing.status === "SUBMITTED" ||
@@ -148,6 +149,7 @@ export class SolanaTransactionManager {
           });
           return this.persistPollOutcome(params.idempotencyKey, poll);
         }
+        unresolvedExpiredSignature = reconciled === "expired";
       }
 
       // Before rebuilding a fresh tx after an unknown/failed attempt, check on-chain business state.
@@ -169,6 +171,11 @@ export class SolanaTransactionManager {
             signature: sig,
           };
         }
+      }
+      if (unresolvedExpiredSignature && existing.signature) {
+        await this.store.markResult({ idempotencyKey: existing.idempotencyKey, status: "EXPIRED_UNKNOWN",
+          errorMessage: "Original signature remains unresolved after blockhash expiry." });
+        return { status: "expired_unknown", signature: existing.signature };
       }
     }
 
@@ -261,26 +268,9 @@ export class SolanaTransactionManager {
         preflightCommitment: "confirmed",
         maxRetries: 0,
       });
-    } catch (sendErr) {
-      // Do NOT immediately mark failed without checking status — network blip could still land tx.
-      const statusCheck = await this.rpc
-        .getSignatureStatuses([signature], false)
-        .catch(() => [null]);
-      if (!statusCheck[0]) {
-        const msg = sendErr instanceof Error ? sendErr.message : String(sendErr);
-        await this.store.markResult({
-          idempotencyKey: params.idempotencyKey,
-          status: "FAILED",
-          errorMessage: `sendTransaction rejected: ${msg}`,
-        });
-        return {
-          status: "failed",
-          signature,
-          serializedByteLength: sizeCheck.serializedByteLength,
-          simulatedUnitsConsumed: simulation.unitsConsumed,
-          error: msg,
-        };
-      }
+    } catch {
+      // A transport failure does not prove whether the node accepted the signed bytes.
+      // Poll the original signature and let the existing bounded resend use the same bytes.
     }
 
     const poll = await confirmTransactionHttpOnly({
@@ -297,6 +287,14 @@ export class SolanaTransactionManager {
       sizeCheck.serializedByteLength,
       simulation.unitsConsumed,
     );
+  }
+
+  async reconcilePrior(idempotencyKey: string): Promise<"clear" | "failed" | "unknown"> {
+    const intent = await this.store.findByIdempotencyKey(idempotencyKey);
+    if (!intent?.signature || intent.status === "CONFIRMED") return "clear";
+    if (intent.status === "FAILED") return "failed";
+    const state = await this.reconcileSignature(idempotencyKey, intent.signature, intent.lastValidBlockHeight);
+    return state === "confirmed" ? "clear" : state === "failed" ? "failed" : "unknown";
   }
 
   private async reconcileSignature(

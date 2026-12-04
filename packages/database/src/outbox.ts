@@ -109,11 +109,13 @@ export async function readPublicActivityEventsAfter(
   prisma: PrismaClient,
   afterSequence: bigint,
   limit = 100,
+  stage?: "qa" | "public",
 ): Promise<PublicActivityEventDTO[]> {
   const boundedLimit = Math.max(1, Math.min(250, limit));
   const rows = await withNeonRetry(() =>
     prisma.activityEvent.findMany({
       where: {
+        ...(stage ? { stage } : {}),
         sequence: {
           gt: afterSequence,
         },
@@ -128,10 +130,12 @@ export async function readPublicActivityEventsAfter(
 export async function readRecentPublicActivityEvents(
   prisma: PrismaClient,
   limit = 50,
+  stage?: "qa" | "public",
 ): Promise<PublicActivityEventDTO[]> {
   const boundedLimit = Math.max(1, Math.min(200, limit));
   const rows = await withNeonRetry(() =>
     prisma.activityEvent.findMany({
+      where: stage ? { stage } : undefined,
       orderBy: { sequence: "desc" },
       take: boundedLimit,
     }),

@@ -10,6 +10,7 @@ import {
   type AppStage,
   type MarketCategory,
   type MicroAmount,
+  type ReleaseReadinessGates,
 } from "@murmur/core";
 import {
   PredictAmmMarketEngine,
@@ -26,8 +27,10 @@ import {
   decodeBase64ToBytes,
   decodeMarketRecordAccount,
   decodePredictMarketAccount,
-  decodeSplTokenAccountAmount,
+  decodePredictLpPositionAccount,
   deriveCreateMarketAccounts,
+  derivePredictLpPositionPda,
+  MURMUR_AUTHORITY_MODE,
   estimateCreateMarketAuthorityRentLamports,
   hexToFixedBytes32,
   type HttpConfirmationPolicy,
@@ -176,6 +179,7 @@ export interface CreateGovernedMarketRequest {
   readonly isQaMarket: boolean;
   readonly isSmokeTest?: boolean;
   readonly confirmationPolicy?: Partial<HttpConfirmationPolicy>;
+  readonly authorityRentCap?: bigint;
 }
 
 export interface CreateGovernedMarketOutcome {
@@ -196,6 +200,7 @@ export interface FundGovernedMarketRequest {
   readonly collateralMicro: MicroAmount;
   readonly idempotencyKey?: string;
   readonly confirmationPolicy?: Partial<HttpConfirmationPolicy>;
+  readonly publish?: boolean;
 }
 
 export interface FundGovernedMarketOutcome {
@@ -226,6 +231,7 @@ export class GovernedMarketService {
   private readonly murmurProgramId: PublicKey;
   private readonly predictProgramId: PublicKey;
   private readonly collateralMint: PublicKey;
+  private readonly releaseGates: () => ReleaseReadinessGates;
 
   constructor(params: {
     readonly db: MurmurDatabase;
@@ -235,11 +241,13 @@ export class GovernedMarketService {
     readonly murmurProgramId?: string;
     readonly predictProgramId?: string;
     readonly collateralMint?: string;
+    readonly releaseGates?: () => ReleaseReadinessGates;
   }) {
     this.db = params.db;
     this.rpc = params.rpc;
     this.appStage = params.appStage;
     this.qaAllowlist = params.qaAllowlist ?? [];
+    this.releaseGates = params.releaseGates ?? (() => DEFAULT_RELEASE_GATES);
     this.murmurProgramId = new PublicKey(
       params.murmurProgramId ?? MURMUR_PROGRAM_ID,
     );
@@ -265,6 +273,8 @@ export class GovernedMarketService {
     return this.engine;
   }
 
+  reconcileTransaction(key: string) { return this.txManager.reconcilePrior(key); }
+
   async createGovernedMarket(
     req: CreateGovernedMarketRequest,
   ): Promise<CreateGovernedMarketOutcome> {
@@ -272,7 +282,7 @@ export class GovernedMarketService {
       frontendStage: this.appStage,
       runtimeStage: this.appStage,
       autonomousExecutionEnabled: false,
-      releaseGates: DEFAULT_RELEASE_GATES,
+      releaseGates: this.releaseGates(),
       qaAllowlist: this.qaAllowlist,
       authenticatedWallet: req.creatorKeypair.publicKey.toBase58(),
       authorizedQaJob: req.isQaMarket,
@@ -303,6 +313,7 @@ export class GovernedMarketService {
       where: { marketSeedHex },
     });
     if (existingMarket) {
+      await this.reconcileMarketFromChain(existingMarket.id, { requireRegistration: true });
       const priorIntent = await this.db.prisma.transactionIntent.findUnique({
         where: { idempotencyKey: `market:create:${req.canonicalProposalKey}` },
       });
@@ -317,7 +328,7 @@ export class GovernedMarketService {
           marketRecordPda: existingMarket.marketRecordPda ?? undefined,
           authorityAddress: existingMarket.authorityAddress,
         },
-        txSignature: priorIntent?.signature ?? "existing-db-record",
+        txSignature: priorIntent?.signature ?? "",
         txStatus: "already_confirmed",
         fundedRentLamports: 0n,
         alreadyExisted: true,
@@ -355,6 +366,9 @@ export class GovernedMarketService {
     const rentEstimate = await estimateCreateMarketAuthorityRentLamports(
       this.rpc,
     );
+    if (req.authorityRentCap !== undefined && rentEstimate.fundedLamports > req.authorityRentCap) {
+      throw new Error("Market authority rent exceeds the reserved budget.");
+    }
 
     const { instructions } = buildCreateMarketInstructions({
       payer: payerKeypair.publicKey,
@@ -397,7 +411,14 @@ export class GovernedMarketService {
           this.rpc.getAccountInfoBase64(derived.marketRecordPda.toBase58()),
           this.rpc.getAccountInfoBase64(derived.upstreamMarketPda.toBase58()),
         ]);
-        return Boolean(recordAcc.value && upstreamAcc.value);
+        if (recordAcc.value?.owner !== this.murmurProgramId.toBase58() || upstreamAcc.value?.owner !== this.predictProgramId.toBase58()) return false;
+        const registration = decodeMarketRecordAccount(decodeBase64ToBytes(recordAcc.value.data[0]));
+        const upstream = decodePredictMarketAccount(decodeBase64ToBytes(upstreamAcc.value.data[0]));
+        return registration.upstreamMarket.equals(derived.upstreamMarketPda) && registration.creator.equals(req.creatorKeypair.publicKey) &&
+          registration.authorityPubkey.equals(derived.marketAuthorityPda) && registration.authorityMode === MURMUR_AUTHORITY_MODE.PDA &&
+          Buffer.from(registration.rulesHash).toString("hex") === req.rulesHashHex && registration.upstreamMarketId === upstreamMarketId &&
+          upstream.marketId === upstreamMarketId && upstream.authority.equals(derived.marketAuthorityPda) && upstream.collateralMint.equals(this.collateralMint) &&
+          registration.endTs * 1000n === BigInt(req.tradingEndAtUtc.getTime()) && registration.observationTs * 1000n === BigInt(req.observationAtUtc.getTime());
       },
       metadata: {
         proposalId: proposal.id,
@@ -451,6 +472,7 @@ export class GovernedMarketService {
       update: {},
     });
 
+    await this.reconcileMarketFromChain(market.id, { requireRegistration: true });
     await this.db.prisma.marketProposal.update({
       where: { id: proposal.id },
       data: { status: "CREATED" },
@@ -460,7 +482,7 @@ export class GovernedMarketService {
       type: "market.created_unfunded",
       agentId: req.proposerAgentId,
       marketId: market.id,
-      txSignature: execResult.signature,
+      txSignature: /^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(execResult.signature) ? execResult.signature : null,
       stage: market.stage === "public" ? "public" : "qa",
       payload: {
         upstreamMarketPda: market.chainAddress,
@@ -513,8 +535,13 @@ export class GovernedMarketService {
     const existingAlloc = await this.db.prisma.treasuryAllocation.findUnique({
       where: { idempotencyKey },
     });
-    if (existingAlloc?.status === "CONFIRMED" && existingAlloc.txSignature) {
-      const reconciled = await this.reconcileMarketFromChain(market.id);
+    if (existingAlloc && (existingAlloc.amountMicro !== req.collateralMicro.toString() || existingAlloc.agentId !== req.funderAgentId ||
+      (existingAlloc.marketId && existingAlloc.marketId !== market.id) || existingAlloc.asset !== "mUSDC")) {
+      throw new Error("Existing liquidity reservation disagrees with requested deposit.");
+    }
+    if (["COMMITTED", "CONFIRMED"].includes(existingAlloc?.status ?? "") && existingAlloc?.txSignature) {
+      const reconciled = req.publish === false ? await this.reconcileMarketFromChain(market.id)
+        : await this.publishFundedMarket(market.id, req.funderAgentId, idempotencyKey, req.collateralMicro);
       return {
         marketId: market.id,
         txSignature: existingAlloc.txSignature,
@@ -538,6 +565,16 @@ export class GovernedMarketService {
       });
     }
 
+    await this.reconcileMarketFromChain(market.id, { requireRegistration: true });
+    const verifyDeposit = async () => {
+      const positionPda = derivePredictLpPositionPda(new PublicKey(market.chainAddress), req.mintKeypair.publicKey, this.predictProgramId);
+      const position = (await this.rpc.getAccountInfoBase64(positionPda.toBase58())).value;
+      if (!position || position.owner !== this.predictProgramId.toBase58()) return false;
+      const lp = decodePredictLpPositionAccount(decodeBase64ToBytes(position.data[0]));
+      return lp.owner.equals(req.mintKeypair.publicKey) && lp.market.toBase58() === market.chainAddress &&
+        lp.collateralDepositedMicro === req.collateralMicro;
+    };
+
     const instructions = buildPredictDepositLiquidityInstructions({
       signer: req.mintKeypair.publicKey,
       market: new PublicKey(market.chainAddress),
@@ -555,14 +592,7 @@ export class GovernedMarketService {
       instructions,
       feePayer: req.mintKeypair,
       confirmationPolicy: req.confirmationPolicy,
-      checkOnChainAlreadyApplied: async () => {
-        const vaultAcc = await this.rpc.getAccountInfoBase64(market.vaultAddress);
-        if (!vaultAcc.value) return false;
-        const vaultBalance = decodeSplTokenAccountAmount(
-          decodeBase64ToBytes(vaultAcc.value.data[0]),
-        );
-        return vaultBalance >= req.collateralMicro;
-      },
+      checkOnChainAlreadyApplied: verifyDeposit,
       metadata: {
         marketId: market.id,
         upstreamMarketPda: market.chainAddress,
@@ -574,41 +604,26 @@ export class GovernedMarketService {
       execResult.status !== "confirmed" &&
       execResult.status !== "already_confirmed"
     ) {
-      if (execResult.status === "failed") {
-        await this.db.prisma.treasuryAllocation.update({
-          where: { idempotencyKey },
-          data: { status: "RELEASED" },
-        });
-      }
+      await this.db.prisma.treasuryAllocation.update({ where: { idempotencyKey }, data: {
+        status: execResult.status === "failed" ? "RESERVED" : "RECONCILIATION_REQUIRED",
+      } });
       throw new Error(
         `Liquidity deposit did not confirm (status=${execResult.status}, sig=${execResult.signature}): ${execResult.error ?? "pending reconciliation"}`,
       );
     }
 
+    if (!await verifyDeposit()) throw new Error("Confirmed funding has no matching Mint LP position.");
     await this.db.prisma.treasuryAllocation.update({
       where: { idempotencyKey },
       data: {
-        status: "CONFIRMED",
+        status: "COMMITTED",
+        marketId: market.id,
         txSignature: execResult.signature,
       },
     });
 
-    const reconciled = await this.reconcileMarketFromChain(market.id, {
-      publishIfFunded: true,
-    });
-
-    await appendPublicActivityEvent(this.db.prisma, {
-      type: "market.funded_published",
-      agentId: req.funderAgentId,
-      marketId: market.id,
-      txSignature: execResult.signature,
-      stage: market.stage === "public" ? "public" : "qa",
-      payload: {
-        upstreamMarketPda: market.chainAddress,
-        collateralMicro: req.collateralMicro.toString(10),
-        reconciledLiquidityMicro: reconciled.liquidityMicro.toString(10),
-      },
-    });
+    const reconciled = req.publish === false ? await this.reconcileMarketFromChain(market.id)
+      : await this.publishFundedMarket(market.id, req.funderAgentId, idempotencyKey, req.collateralMicro);
 
     return {
       marketId: market.id,
@@ -620,13 +635,26 @@ export class GovernedMarketService {
     };
   }
 
+  async publishFundedMarket(marketId: string, agentId: string, fundingKey: string, minimumLiquidity: bigint) {
+    const [allocation, intent] = await Promise.all([
+      this.db.prisma.treasuryAllocation.findUnique({ where: { idempotencyKey: fundingKey } }),
+      this.db.prisma.transactionIntent.findUnique({ where: { idempotencyKey: fundingKey } }),
+    ]);
+    if (!allocation || !intent || allocation.marketId !== marketId || allocation.agentId !== agentId ||
+      allocation.amountMicro !== minimumLiquidity.toString() || !["COMMITTED", "CONFIRMED"].includes(allocation.status) ||
+      intent.status !== "CONFIRMED" || !intent.signature || intent.signature !== allocation.txSignature) {
+      throw new Error("Funding confirmation is required before publication.");
+    }
+    return this.reconcileMarketFromChain(marketId, { publication: { agentId, signature: intent.signature, minimumLiquidity } });
+  }
+
   /**
    * Reconciles NeonDB `public."Market"` against actual on-chain PREDICT `Market`
    * + Murmur `MarketRecord` accounts and writes a real `PriceSnapshot`.
    */
   async reconcileMarketFromChain(
     marketId: string,
-    opts: { publishIfFunded?: boolean } = {},
+    opts: { requireRegistration?: boolean; publication?: { agentId: string; signature: string; minimumLiquidity: bigint } } = {},
   ): Promise<{
     readonly marketId: string;
     readonly liquidityMicro: MicroAmount;
@@ -655,6 +683,11 @@ export class GovernedMarketService {
     };
 
     const liveState = await this.engine.getMarket(ref);
+    if (liveState.collateralMint !== market.collateralMint || liveState.yesMint !== market.yesMint ||
+      liveState.noMint !== market.noMint || liveState.vaultAddress !== market.vaultAddress ||
+      liveState.tradingEndAtUnix !== Math.floor(market.tradingEndAtUtc.getTime() / 1000)) {
+      throw new Error("Upstream market identity does not match the governed record.");
+    }
 
     let onchainStatus = market.onchainStatus;
     let winningSide = liveState.resolvedOutcome === "YES"
@@ -663,15 +696,25 @@ export class GovernedMarketService {
         ? 2
         : 0;
 
+    let verifiedRegistration = false;
     if (market.marketRecordPda) {
       const recordAcc = await this.rpc.getAccountInfoBase64(
         market.marketRecordPda,
         "confirmed",
       );
-      if (recordAcc.value) {
+      if (recordAcc.value?.owner === this.murmurProgramId.toBase58()) {
         const decodedRecord = decodeMarketRecordAccount(
           decodeBase64ToBytes(recordAcc.value.data[0]),
         );
+        verifiedRegistration = decodedRecord.upstreamMarket.toBase58() === market.chainAddress &&
+          decodedRecord.upstreamMarketId.toString() === market.upstreamMarketId &&
+          decodedRecord.collateralMint.toBase58() === market.collateralMint &&
+          decodedRecord.authorityPubkey.toBase58() === market.authorityAddress && decodedRecord.authorityMode === MURMUR_AUTHORITY_MODE.PDA &&
+          Buffer.from(decodedRecord.marketSeed).toString("hex") === market.marketSeedHex &&
+          Buffer.from(decodedRecord.rulesHash).toString("hex") === market.rulesHash &&
+          decodedRecord.endTs * 1000n === BigInt(market.tradingEndAtUtc.getTime()) &&
+          decodedRecord.observationTs * 1000n === BigInt(market.observationAtUtc.getTime()) &&
+          decodedRecord.isQaMarket === (market.stage === "qa");
         onchainStatus = decodedRecord.status;
         if (decodedRecord.upstreamWinningSide > 0) {
           winningSide = decodedRecord.upstreamWinningSide;
@@ -679,38 +722,25 @@ export class GovernedMarketService {
       }
     }
 
-    const shouldPublish =
-      opts.publishIfFunded &&
-      !market.publishedAt &&
-      liveState.liquidityMicro > 0n;
-    const publishedAt = shouldPublish ? new Date() : market.publishedAt;
-
-    await this.db.prisma.market.update({
-      where: { id: market.id },
-      data: {
-        liquidityMicro: liveState.liquidityMicro.toString(10),
-        onchainStatus,
-        winningSide,
-        publishedAt,
-      },
-    });
-
-    if (shouldPublish) {
-      await this.db.prisma.marketProposal.update({
-        where: { id: market.proposalId },
-        data: { status: "PUBLISHED" },
-      });
+    const publication = opts.publication;
+    if (opts.requireRegistration && !verifiedRegistration) throw new Error("Murmur registration does not match the proposal.");
+    const capturedAtUtc = new Date();
+    if (publication && !market.publishedAt && (!verifiedRegistration || onchainStatus !== "OPEN" || winningSide ||
+      market.tradingEndAtUtc <= capturedAtUtc || liveState.liquidityMicro < publication.minimumLiquidity)) {
+      throw new Error("Market is not ready for publication on devnet.");
     }
-
-    await this.db.prisma.priceSnapshot.create({
-      data: {
-        marketId: market.id,
-        slot: BigInt(liveState.lastReconciledSlot),
-        yesPriceBps: liveState.yesPriceBps,
-        noPriceBps: liveState.noPriceBps,
-        liquidityMicro: liveState.liquidityMicro.toString(10),
-        capturedAtUtc: new Date(),
-      },
+    const liquidityMicro = liveState.liquidityMicro.toString(10);
+    const publishedAt = await this.db.prisma.$transaction(async (tx) => {
+      const updated = await tx.market.update({ where: { id: market.id }, data: { liquidityMicro, onchainStatus, winningSide } });
+      await tx.priceSnapshot.create({ data: { marketId, slot: BigInt(liveState.lastReconciledSlot),
+        yesPriceBps: liveState.yesPriceBps, noPriceBps: liveState.noPriceBps, liquidityMicro, capturedAtUtc } });
+      if (!publication || updated.publishedAt) return updated.publishedAt;
+      await tx.market.update({ where: { id: market.id }, data: { publishedAt: capturedAtUtc } });
+      await tx.marketProposal.update({ where: { id: market.proposalId }, data: { status: "PUBLISHED" } });
+      await tx.activityEvent.create({ data: { eventId: `market:publish:${marketId}`, type: "market.funded_published", marketId,
+        stage: market.stage, agentId: publication.agentId, txSignature: publication.signature,
+        payloadJson: { upstreamMarketPda: market.chainAddress, collateralMicro: publication.minimumLiquidity.toString(), liquidityMicro } } });
+      return capturedAtUtc;
     });
 
     return {

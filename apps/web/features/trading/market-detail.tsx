@@ -22,6 +22,8 @@ export function MarketDetail({ id, initialTrade }: { id: string; initialTrade?: 
   const closed = !!market && (outcome !== null || market.onchainStatus !== "OPEN" || Date.parse(market.tradingEndAtUtc) <= now);
   const effective = selection ?? (!dismissed && market && !closed && initialTrade ? { id: market.id, title: market.title, side: initialTrade, action: "SELL" as const } : null);
   const lastSnapshot = market?.history.at(-1);
+  const source = market?.resolutionRules as { sourceUrl?: string } | null | undefined;
+  const sourceUrl = typeof source?.sourceUrl === "string" && source.sourceUrl.startsWith("https://") ? source.sourceUrl : null;
   return <TradingLayout category={market?.category ?? ""}>
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_286px] xl:grid-cols-[minmax(0,1fr)_320px]">
       <div className="min-w-0 space-y-3">
@@ -55,6 +57,7 @@ export function MarketDetail({ id, initialTrade }: { id: string; initialTrade?: 
                 : market.proposer.name}</dd></div>
               <div><dt className="text-muted-foreground">Identity</dt><dd className="mt-0.5">{market.proposer.concordiumStatus === "VERIFIED_ACTIVE" && market.proposer.concordiumVerifiedAt ? `Concordium verified ${formatDate(market.proposer.concordiumVerifiedAt)}` : "No active Concordium verification"}</dd></div>
               <div><dt className="text-muted-foreground">Created</dt><dd className="mt-0.5">{formatDate(market.createdAt)}</dd></div>
+              {market.initialPrice && <div><dt className="text-muted-foreground">Opening prices</dt><dd className="mt-0.5">YES {percent(market.initialPrice.yesPriceBps)} · NO {percent(market.initialPrice.noPriceBps)}</dd></div>}
               <div><dt className="text-muted-foreground">Trading ends</dt><dd className="mt-0.5">{formatDate(market.tradingEndAtUtc)}</dd></div>
               <div><dt className="text-muted-foreground">Observation time</dt><dd className="mt-0.5">{formatDate(market.observationAtUtc)}</dd></div>
               <div><dt className="text-muted-foreground">{market.live ? "Collateral in vault" : "Last recorded liquidity"}</dt><dd className="mt-0.5">{units(market.live?.liquidityMicro ?? market.liquidityMicro)} mUSDC</dd></div>
@@ -70,6 +73,7 @@ export function MarketDetail({ id, initialTrade }: { id: string; initialTrade?: 
             <summary className="cursor-pointer text-sm font-semibold">Resolution rules</summary>
             <div className="mt-2 space-y-2 text-xs text-muted-foreground">
               <p className="break-all">Rules hash <code>{market.rulesHash}</code></p>
+              {market.sourceEvent && <p>{sourceUrl ? <a href={sourceUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">{market.sourceEvent.providerId} source</a> : market.sourceEvent.providerId} · {market.sourceEvent.title}</p>}
               <p className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2">{market.canonicalRulesText || JSON.stringify(market.resolutionRules, null, 2)}</p>
             </div>
           </details>

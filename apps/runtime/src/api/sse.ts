@@ -35,6 +35,7 @@ export function createPublicActivitySseStream(params: {
   pollIntervalMs?: number;
   heartbeatIntervalMs?: number;
   maxBatchSize?: number;
+  stage?: "qa" | "public";
 }): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const pollIntervalMs = params.pollIntervalMs ?? 1_500;
@@ -80,6 +81,7 @@ export function createPublicActivitySseStream(params: {
               params.prisma,
               cursor,
               maxBatchSize,
+              params.stage,
             );
             if (events.length === 0) break;
             for (const ev of events) {
@@ -91,12 +93,8 @@ export function createPublicActivitySseStream(params: {
             }
             if (events.length < maxBatchSize) break;
           }
-        } catch (err) {
-          enqueueText(
-            `: transient_poll_error ${
-              err instanceof Error ? err.message.replace(/\r?\n/g, " ") : "unknown"
-            }\n\n`,
-          );
+        } catch {
+          enqueueText(": transient_poll_error\n\n");
         } finally {
           polling = false;
         }

@@ -47,6 +47,31 @@ export interface EvidenceRecord {
   readonly normalizedDecimalValue: string | null;
 }
 
+export interface CommittedNumericObservation {
+  readonly provider: string;
+  readonly sourceIdentifier: string;
+  readonly units: string;
+  readonly observationTimestamp: number;
+  readonly observationRule: "EXACT_CANDLE_CLOSE" | "FIRST_UPDATE_AT_OR_AFTER" | "LATEST_STATION_REPORT_AT_OR_BEFORE";
+  readonly maxObservationDelaySeconds: number;
+  readonly comparison: ComparisonOperator;
+  readonly threshold: string;
+}
+
+/** Applies an already verified provider sample to the original rule. Missing or mismatched data remains UNKNOWN. */
+export function evaluateCommittedObservation(rule: CommittedNumericObservation, sample: (Pick<EvidenceRecord,
+  "providerId" | "observedAtUtc" | "normalizedDecimalValue"> & { readonly sourceIdentifier: string; readonly unit: string }) | null): OracleVoteOutcome {
+  if (!sample || sample.normalizedDecimalValue === null || sample.providerId !== rule.provider ||
+      sample.sourceIdentifier !== rule.sourceIdentifier || sample.unit !== rule.units || !sample.observedAtUtc.endsWith("Z")) return "UNKNOWN";
+  const offset = Date.parse(sample.observedAtUtc) / 1000 - rule.observationTimestamp;
+  const inWindow = rule.observationRule === "EXACT_CANDLE_CLOSE" ? offset === 0
+    : rule.observationRule === "FIRST_UPDATE_AT_OR_AFTER" ? offset >= 0 && offset <= rule.maxObservationDelaySeconds
+    : offset <= 0 && offset >= -rule.maxObservationDelaySeconds;
+  if (!inWindow) return "UNKNOWN";
+  try { return evaluateNumericThreshold(sample.normalizedDecimalValue, rule.comparison, rule.threshold); }
+  catch { return "UNKNOWN"; }
+}
+
 /**
  * Exact fixed-point decimal comparison without floating-point rounding.
  * Parses strings matching `-?\d+(\.\d+)?` into scaled BigInts.
