@@ -12,6 +12,7 @@
   "dependencies": {
     "@ai-sdk/google": "3.0.30",
     "@ai-sdk/openai": "3.0.30",
+    "@concordium/web-sdk": "12.1.0",
     "@hono/node-server": "2.1.11",
     "@murmur/concordium": "workspace:*",
     "@murmur/core": "workspace:*",

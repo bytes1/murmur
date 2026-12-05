@@ -216,3 +216,38 @@ The user's December 6, 2026 read-only probe verified Sage, Atlas and Sentinel wi
 | Oracle accounts and settlement | Part 07 commits the rule hash and policy windows. The frozen accounts remain compatible with the full oracle and execution implementation. | Preserve program ID, PDA seeds, serialized account layouts and committed windows. In the settlement worker use the committed provider and exact UTC rule via `fetchEvidence` and `evaluateCommittedObservation`. Preserve evidence before retention expires and escalate missing evidence. | Parts 10–11. Verify quorum, challenge, timeout, settlement and existing-position recovery before enabling writes. |
 | Village activity | Stage-scoped activity and replay are available; animated avatars and full transparency UI are assigned to Part 12. | Consume the workflow activity payload and the confirmed transaction references from `/api/stream`. Deduplicate replayed activity IDs before animating. | Part 12. Verify reconnection, authorization, replay and truthful identity indicators. |
 | Demo Director | Part 07 workers can wake discovery and an existing workflow. The Director and user-facing manual controls are assigned to Part 13. | Use scheduler entrypoints for `murmur.echo.discover` and `murmur.market.pipeline`, the persisted task progress and the recovery path. Reuse Keeper and Mint for every authorized action. | Part 13. Demonstrate the real verified steps with stage and execution policies enforced. |
+
+## 8. Part 08 Concordium trust
+
+Reviewed and kept the existing Part 08 Keeper, Prisma migration, registration tooling, test suite and Embassy work. This follow-up added the guarded public-card finalization/sync commands, periodic verification and attestation recovery, pre-broadcast Concordium transaction persistence, exact validation of registration builder bytes, and mandatory Keeper approval in Part 07.
+
+Official integration uses `@concordium/web-sdk@12.1.0`. The [registration runbook](AGENT_REGISTRATION.md) contains the manual owner, card deployment and attester steps. The [trust model](TRUST_MODEL.md) defines the identity commitment, capabilities, expiry and revocation behavior. `murmur.trust.sweep` runs once per minute when an owner or attestation writes are configured. It wakes stale or renewal-due identities on `murmur.trust.verify` using exclusive keys. Financial writes remain gated by the existing release policy. Setup and attestation commands use QA, Concordium testnet and Solana devnet only.
+
+### Technical issues and verification
+
+| Field | Windows Concordium MCP transport | Public Agent Cards | Solana deployment and attester |
+|---|---|---|---|
+| Issue | Local proxy returns a complete JSON body with invalid chunked framing | Committed v1 cards contain localhost URLs | Solana attestation prerequisites are absent |
+| Discovered in | Part 08 read-only verification | Parts 03 and 08 | Parts 04 and 08 |
+| Affected component | Concordium CLI probes | Exact-byte hashing and registration | Keeper, Solana attestation and Part 07 create/fund |
+| Failed command or approach | `pnpm agents:register --status --agent atlas` | Part 03 bootstrap cannot silently overwrite card hashes after changing the origin | Read-only `pnpm exec tsx scripts/verify-part04-devnet.ts` |
+| Observed error | Node returned `REGISTRY_UNAVAILABLE`, PowerShell rejected the HTTP chunk, and curl reported error 56 | `CARD_DEPLOY_PENDING` for localhost | PREDICT executable present. Murmur executable and `ProtocolConfig` absent. Dedicated attester missing in local configuration. |
+| Root cause | Local HTTP transfer framing; SDK gRPC itself worked | No public Vercel origin is configured | Deployment and initialization are still pending |
+| Working command or solution | `pnpm agents:register --status --agent atlas --curl-compat`; read all seven with `pnpm --filter @murmur/runtime exec tsx ../../scripts/verify-part08.ts --curl-compat` | Set the real origin, run `pnpm agents:cards --prepare`, manually deploy, then run `pnpm agents:cards --sync` | Deploy and initialize the preserved Part 04 program with the configured independent attester, then verify using the same read-only command |
+| Verification status | PASS. Official MCP and SDK gRPC agreed on finalized height 51,751,932. Official builders returned the expected contracts, receive names and payloads. | All seven local card hashes and wallets match Neon. Public HTTPS acceptance blocked. | Live checks confirmed devnet and the PREDICT executable. Attestation and governed market writes blocked. |
+| Relevant files | `packages/concordium/src/registry.ts`, `scripts/concordium-mcp-transport.ts`, `scripts/verify-part08.ts` | `scripts/finalize-agent-cards.ts`, static card files and manifest | `apps/runtime/src/agents/attestations.ts`, Part 04 deployment script |
+| Required follow-up | Use normal HTTPS transport on the hosted runtime. Use the curl option only from the local CLI when affected. | Provide the public origin, deploy the exact bytes, create the Concordium testnet owner account and authorize both registration legs | Fund the dedicated devnet attester, verify the initialized state and confirm the first authorized QA attestation |
+| Target implementation part | Part 08 | Part 08 | Part 04 prerequisite and Part 08 live acceptance |
+
+The registration script uses the direct Neon connection to serialize automated updates and persists a signed Concordium transaction hash before broadcast. On a timeout, it reads the original hash and on-chain state before considering a new submission. The manual flow produces the CIS-8 step before CIS-8004. No credentials belong in approval bundles or Git.
+
+`pnpm db:migrate:status` verified the existing applied `20261206000000_agent_trust` migration. Workspace typecheck, separate CLI typecheck, ESLint, 73 tests, runtime/Next production builds, 26 client chunk scans, secret scan and LF checks passed. Next built using the temporary worker setting described in Part 07 handoff. A spawned runtime failed its initial OrbitFlare fetch on this host. The independent OrbitFlare probe succeeded. Production Chrome verified the Embassy via the actual Hono read-only route backed by Neon.
+
+### Deferred tasks
+
+| Task | Reason and current implementation | Dependency and approach | Target and acceptance |
+|---|---|---|---|
+| Agent trading | Bull and Bear have the assigned TRADE mask. Strategy code and indexing are outside Part 08. | Reuse Keeper immediately before each autonomous signature. Preserve human wallet flows. | Part 09. Verified Bull/Bear and bounded trading with real indexed signatures. |
+| Oracle permissions and settlement | Keeper exposes VOTE verification and the frozen attestation layout. Oracle vote handlers and quorum are separate. | Require active VOTE for the original council, check expiry at the chain clock and use an independent appeal authority. | Parts 10–11. Confirm rejection of expired, revoked and unauthorized voters, including appeal checks. |
+| Activity and Demo Director | The Embassy displays trust data and the outbox contains verification and revocation events. | Connect real events to the village and use protected admin routes for a controlled revocation demo. | Parts 12–13. Replay without duplication and show the interval between local disable and confirmed on-chain revocation. |
+| Service identity and external onboarding | Sage remains a supporting citizen. Signed wallet proof establishes wallet control only. | Bind an accountable service identity for payments and use fresh registry verification before assigning external capabilities. | Parts 14–15. No payment or external capability is granted by challenge completion alone. |

@@ -21,6 +21,10 @@
     "db:migrate:deploy": "pnpm --filter @murmur/database db:migrate:deploy",
     "db:migrate:status": "pnpm --filter @murmur/database db:migrate:status",
     "agents:bootstrap": "tsx scripts/bootstrap-agents.ts",
+    "agents:register": "pnpm --filter @murmur/runtime exec tsx ../../scripts/register-agents.ts",
+    "agents:cards": "pnpm --filter @murmur/runtime exec tsx ../../scripts/finalize-agent-cards.ts",
+    "agents:verify": "pnpm --filter @murmur/runtime exec tsx ../../scripts/verify-agents.ts",
+    "agents:attest": "pnpm --filter @murmur/runtime exec tsx ../../scripts/refresh-attestations.ts",
     "check:lf": "node scripts/check-lf.mjs",
     "check:secrets": "node scripts/check-secrets.mjs",
     "check:bundle": "node scripts/check-client-bundle.mjs"

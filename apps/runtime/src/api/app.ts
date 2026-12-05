@@ -19,11 +19,14 @@ import {
   PREDICT_DEVNET_CONFIG,
 } from "@murmur/solana/client";
 import type { BootAssertionResult } from "../agents/boot-assertions";
+import { createVerificationChallengeService, type VerificationChallengeService } from "../agents/challenges";
+import { buildPublicAgentTrustSummary, type Keeper } from "../agents/keeper";
 import type { RuntimeConfig } from "../config";
-import type { DurableSchedulerStatus } from "../scheduler/boss";
+import type { DurableSchedulerStatus, MurmurDurableScheduler } from "../scheduler/boss";
 import { createRpcGatewayHandler } from "./rpc-gateway";
 import { createPublicActivitySseStream, parseEventCursor } from "./sse";
 import { createHumanTradingApp, publicMarketWhere, marketReference, readMarketState } from "./human-trading";
+import { createTrustAndAdminRoutes } from "./trust-routes";
 
 export interface RuntimeDependencyProbe {
   getOrbitFlareStatus(): Promise<{
@@ -41,8 +44,17 @@ export function createRuntimeApp(params: {
   db: MurmurDatabase;
   probes: RuntimeDependencyProbe;
   rpcFetchImpl?: typeof fetch;
+  keeper?: Keeper;
+  challenges?: VerificationChallengeService;
+  scheduler?: MurmurDurableScheduler | null;
 }): Hono {
-  const { config, db, probes } = params;
+  const { config, db, probes, keeper } = params;
+  const challenges =
+    params.challenges ??
+    createVerificationChallengeService({
+      db,
+      expectedOrigin: config.allowedOrigin,
+    });
   const app = new Hono();
 
   const serverRpc = new HttpSolanaRpcClient({
@@ -157,56 +169,169 @@ export function createRuntimeApp(params: {
   });
 
   app.get("/api/agents", async (c) => {
+    if (keeper) {
+      const citizens = await keeper.listPublicCitizens();
+      const dbCount = await db.prisma.agent.count();
+      return c.json({
+        bootstrapped: dbCount > 0,
+        agents: citizens,
+      });
+    }
+
     const rows = await db.prisma.agent.findMany({
       orderBy: [{ kind: "asc" }, { derivationIndex: "asc" }, { id: "asc" }],
-      select: {
-        id: true,
-        name: true,
-        kind: true,
-        roleLabel: true,
-        capability: true,
-        capabilityMask: true,
-        derivationIndex: true,
-        derivationVersion: true,
-        solanaPublicKey: true,
-        cardVersion: true,
-        cardUrl: true,
-        cardSha256: true,
-        concordiumStatus: true,
-        concordiumRegistry: true,
-        concordiumTokenId: true,
-        concordiumVerifiedAt: true,
-        active: true,
+      include: {
+        trustVerifications: {
+          orderBy: [{ checkedAtUtc: "desc" }, { id: "desc" }],
+          take: 1,
+        },
       },
     });
 
     if (rows.length === 0) {
       return c.json({
         bootstrapped: false,
-        agents: ALL_MURMUR_CITIZENS.map((citizen) => ({
-          id: citizen.id,
-          name: citizen.name,
-          kind: citizen.kind,
-          roleLabel: citizen.roleLabel,
-          capability: citizen.capability,
-          capabilityMask: citizen.capabilityMask,
-          derivationIndex: citizen.derivationIndex,
-          solanaPublicKey: null,
-          cardVersion: null,
-          cardUrl: null,
-          cardSha256: null,
-          concordiumStatus: "UNREGISTERED",
-          active: false,
-        })),
+        agents: ALL_MURMUR_CITIZENS.map((citizen) => {
+          const trust = buildPublicAgentTrustSummary({
+            agentRow: {
+              id: citizen.id,
+              kind: citizen.kind,
+              capabilityMask: citizen.capabilityMask,
+              solanaPublicKey: null,
+              cardVersion: citizen.kind === "execution_agent" ? "v1" : null,
+              cardUrl: null,
+              cardSha256: null,
+              concordiumStatus:
+                citizen.kind === "supporting_service"
+                  ? "NOT_APPLICABLE_SERVICE"
+                  : "UNREGISTERED",
+              concordiumRegistry: "<12802,0>",
+              concordiumTokenId: null,
+              concordiumVerifiedAt: null,
+              active: false,
+            },
+            latestVerification: null,
+            maxAgeSeconds: 300,
+            ownerConfigured: false,
+            appOrigin: config.appOrigin,
+          });
+          return {
+            id: citizen.id,
+            name: citizen.name,
+            kind: citizen.kind,
+            roleLabel: citizen.roleLabel,
+            responsibility: citizen.responsibility,
+            homeHubId: citizen.homeHubId,
+            capability: citizen.capability,
+            capabilityMask: citizen.capabilityMask,
+            derivationIndex: citizen.derivationIndex,
+            solanaPublicKey: null,
+            cardVersion: null,
+            cardUrl: null,
+            cardSha256: null,
+            agentCardUrl: null,
+            agentCardSha256: null,
+            concordiumStatus: trust.lifecycleState,
+            active: false,
+            trust,
+          };
+        }),
       });
     }
 
+    const citizensById = new Map(ALL_MURMUR_CITIZENS.map((item) => [item.id, item]));
     return c.json({
       bootstrapped: true,
-      agents: rows.map((r) => ({
-        ...r,
-        concordiumVerifiedAt: r.concordiumVerifiedAt?.toISOString() ?? null,
-      })),
+      agents: rows.map(({ trustVerifications, ...r }) => {
+        const meta = citizensById.get(r.id);
+        const trust = buildPublicAgentTrustSummary({
+          agentRow: r,
+          latestVerification: trustVerifications[0] ?? null,
+          maxAgeSeconds: 300,
+          ownerConfigured: false,
+          appOrigin: config.appOrigin,
+        });
+        return {
+          ...r,
+          responsibility: meta?.responsibility ?? "",
+          homeHubId: meta?.homeHubId ?? "central-plaza",
+          agentCardUrl: r.cardUrl,
+          agentCardSha256: r.cardSha256,
+          concordiumStatus: trust.lifecycleState,
+          concordiumVerifiedAt: r.concordiumVerifiedAt?.toISOString() ?? null,
+          revokedAtUtc: r.revokedAtUtc?.toISOString() ?? null,
+          trust,
+        };
+      }),
+    });
+  });
+
+  app.get("/api/agents/:id", async (c) => {
+    const id = c.req.param("id").trim().toLowerCase();
+    const meta = ALL_MURMUR_CITIZENS.find((item) => item.id === id);
+    if (!meta) {
+      return c.json({ error: "Agent not found" }, 404);
+    }
+    if (keeper) {
+      const citizens = await keeper.listPublicCitizens();
+      const found = citizens.find((item) => item.id === id);
+      if (!found) return c.json({ error: "Agent not found" }, 404);
+      return c.json({ agent: found });
+    }
+    const row = await db.prisma.agent.findUnique({
+      where: { id },
+      include: {
+        trustVerifications: {
+          orderBy: [{ checkedAtUtc: "desc" }, { id: "desc" }],
+          take: 1,
+        },
+      },
+    });
+    const trust = buildPublicAgentTrustSummary({
+      agentRow: row ?? {
+        id: meta.id,
+        kind: meta.kind,
+        capabilityMask: meta.capabilityMask,
+        solanaPublicKey: null,
+        cardVersion: meta.kind === "execution_agent" ? "v1" : null,
+        cardUrl: null,
+        cardSha256: null,
+        concordiumStatus:
+          meta.kind === "supporting_service"
+            ? "NOT_APPLICABLE_SERVICE"
+            : "UNREGISTERED",
+        concordiumRegistry: "<12802,0>",
+        concordiumTokenId: null,
+        concordiumVerifiedAt: null,
+        active: true,
+      },
+      latestVerification: row?.trustVerifications[0] ?? null,
+      maxAgeSeconds: 300,
+      ownerConfigured: false,
+      appOrigin: config.appOrigin,
+    });
+    return c.json({
+      agent: {
+        id: meta.id,
+        name: row?.name ?? meta.name,
+        kind: meta.kind,
+        roleLabel: row?.roleLabel ?? meta.roleLabel,
+        responsibility: meta.responsibility,
+        homeHubId: meta.homeHubId,
+        capability: meta.capability,
+        capabilityMask: row?.capabilityMask ?? meta.capabilityMask,
+        derivationIndex: row?.derivationIndex ?? meta.derivationIndex,
+        solanaPublicKey: row?.solanaPublicKey ?? null,
+        cardUrl: row?.cardUrl ?? null,
+        cardSha256: row?.cardSha256 ?? null,
+        agentCardUrl: row?.cardUrl ?? null,
+        agentCardSha256: row?.cardSha256 ?? null,
+        concordiumStatus: trust.lifecycleState,
+        concordiumTokenId: trust.tokenId,
+        concordiumVerifiedAt: trust.lastVerifiedAtUtc,
+        active: row?.active ?? true,
+        trust,
+      },
     });
   });
 
@@ -242,7 +367,7 @@ export function createRuntimeApp(params: {
         liquidityMicro: true,
         publishedAt: true,
         createdAt: true,
-        proposal: { select: { sourceEventId: true, sourceEvent: { select: { title: true } }, description: true, selectedMechanism: true, proposerAgent: { select: { name: true, solanaPublicKey: true } } } },
+        proposal: { select: { sourceEventId: true, sourceEvent: { select: { title: true } }, description: true, selectedMechanism: true, proposerAgent: { select: { id: true, name: true, kind: true, capability: true, solanaPublicKey: true, concordiumStatus: true, concordiumVerifiedAt: true, active: true } } } },
         priceSnapshots: { take: 1, orderBy: { capturedAtUtc: "desc" }, select: { yesPriceBps: true, noPriceBps: true, capturedAtUtc: true } },
       },
     });
@@ -284,6 +409,18 @@ export function createRuntimeApp(params: {
 
   app.post("/api/rpc", rpcGatewayHandler);
   app.route("/", createHumanTradingApp({ config, db, rpc: serverRpc, engine, bootLocked: () => probes.getBootAssertion().mode === "mismatch_locked" }));
+  if (keeper) {
+    app.route(
+      "/",
+      createTrustAndAdminRoutes({
+        config,
+        db,
+        keeper,
+        challenges,
+        scheduler: params.scheduler,
+      }),
+    );
+  }
 
   app.get("/api/markets/:id", async (c) => {
     const id = c.req.param("id");
@@ -303,7 +440,7 @@ export function createRuntimeApp(params: {
             selectedMechanism: true,
             mechanismRationale: true,
             policyVersion: true,
-            proposerAgent: { select: { name: true, solanaPublicKey: true, concordiumStatus: true, concordiumVerifiedAt: true } },
+            proposerAgent: { select: { id: true, name: true, kind: true, capability: true, solanaPublicKey: true, concordiumStatus: true, concordiumVerifiedAt: true, active: true, concordiumTokenId: true, cardUrl: true } },
           },
         },
         resolution: { select: { status: true } },

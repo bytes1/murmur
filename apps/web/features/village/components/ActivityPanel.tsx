@@ -2,7 +2,9 @@
 
 import { Activity, Cpu, Radio, Shield, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { AgentIdentityBadge } from "@/features/agents";
 import {
+  getCitizenConfigById,
   VILLAGE_EXECUTION_AGENTS,
   VILLAGE_SUPPORTING_SERVICES,
 } from "../config/agent-registry";
@@ -91,6 +93,7 @@ export function ActivityPanel({ runtimeData }: ActivityPanelProps) {
           <div className="space-y-1">
             {VILLAGE_EXECUTION_AGENTS.map((agent) => {
               const snap = snapById.get(agent.id);
+              const runtimeAgent = runtimeData.agentsById.get(agent.id);
               return (
                 <button
                   key={agent.id}
@@ -112,9 +115,24 @@ export function ActivityPanel({ runtimeData }: ActivityPanelProps) {
                       {snap?.activityLabel ?? agent.roleLabel}
                     </p>
                   </div>
-                  <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] text-emerald-300">
-                    {agent.capability}
-                  </span>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <AgentIdentityBadge
+                      kind="execution_agent"
+                      state={
+                        runtimeAgent?.trust?.lifecycleState ??
+                        runtimeAgent?.concordiumStatus ??
+                        (runtimeData.status === "offline"
+                          ? "UNAVAILABLE"
+                          : "UNREGISTERED")
+                      }
+                      badgeStatus={runtimeAgent?.trust?.badgeStatus}
+                      active={runtimeAgent?.active ?? true}
+                      compact
+                    />
+                    <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] text-emerald-300">
+                      {agent.capability}
+                    </span>
+                  </div>
                 </button>
               );
             })}
@@ -172,18 +190,43 @@ export function ActivityPanel({ runtimeData }: ActivityPanelProps) {
           </span>
           {runtimeData.recentActivity.length > 0 ? (
             <div className="space-y-1.5">
-              {runtimeData.recentActivity.slice(0, 6).map((item) => (
-                <div
-                  key={item.id}
-                  className="rounded-md border border-slate-800/80 bg-[#050a12]/70 p-2 text-[10px]"
-                >
-                  <div className="flex items-center justify-between font-mono text-[9px] text-slate-500">
-                    <span>{item.type}</span>
-                    <span>#{item.seq}</span>
+              {runtimeData.recentActivity.slice(0, 6).map((item) => {
+                const actor = item.agentId
+                  ? getCitizenConfigById(item.agentId)
+                  : undefined;
+                const runtimeActor = item.agentId
+                  ? runtimeData.agentsById.get(item.agentId)
+                  : undefined;
+                return (
+                  <div
+                    key={item.id}
+                    className="rounded-md border border-slate-800/80 bg-[#050a12]/70 p-2 text-[10px]"
+                  >
+                    <div className="flex items-center justify-between gap-1 font-mono text-[9px] text-slate-500">
+                      <span className="truncate">{item.type}</span>
+                      <span>#{item.seq}</span>
+                    </div>
+                    {actor ? (
+                      <div className="mt-1 flex items-center gap-1.5">
+                        <span className="font-medium text-slate-200">
+                          {actor.name}
+                        </span>
+                        <AgentIdentityBadge
+                          kind={actor.kind}
+                          state={
+                            runtimeActor?.trust?.lifecycleState ??
+                            runtimeActor?.concordiumStatus
+                          }
+                          badgeStatus={runtimeActor?.trust?.badgeStatus}
+                          active={runtimeActor?.active ?? true}
+                          compact
+                        />
+                      </div>
+                    ) : null}
+                    <p className="mt-0.5 text-slate-300">{item.summary}</p>
                   </div>
-                  <p className="mt-0.5 text-slate-300">{item.summary}</p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <p className="rounded-md border border-dashed border-slate-800 p-2.5 text-[10px] text-slate-500">

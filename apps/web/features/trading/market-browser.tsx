@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ArrowRight, CircleHelp, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AgentIdentityBadge } from "@/features/agents";
 import { cn } from "@/lib/utils";
 import { useTradingClock, useTradingQuery, type MarketOverview } from "./market-data";
 import { categoryLabel, TradingLayout } from "./trading-layout";
@@ -57,6 +58,15 @@ function MarketRow({ market, now, select }: { market: MarketOverview; now: numbe
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
         <span>{categoryLabel(market.category)}</span><span>{market.winningSide ? "Resolved" : closed ? "Closed" : "Open"}</span>
         <span>{market.proposal.selectedMechanism}</span>
+        <span className="inline-flex items-center gap-1">
+          <span>{market.proposal.proposerAgent.name}</span>
+          <AgentIdentityBadge
+            kind={market.proposal.proposerAgent.kind ?? "execution_agent"}
+            state={market.proposal.proposerAgent.concordiumStatus}
+            active={market.proposal.proposerAgent.active ?? true}
+            compact
+          />
+        </span>
         <span className="hidden sm:inline">{new Date(market.tradingEndAtUtc).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
         <span className="hidden md:inline">{units(market.liquidityMicro)} mUSDC listed liquidity</span>
       </div>

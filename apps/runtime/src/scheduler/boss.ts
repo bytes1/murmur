@@ -13,6 +13,7 @@ export const MURMUR_QUEUES = Object.freeze({
   ORACLE_VOTE: "murmur.oracle.vote",
   ORACLE_SETTLE: "murmur.oracle.settle",
   TRUST_VERIFY: "murmur.trust.verify",
+  TRUST_SWEEP: "murmur.trust.sweep",
 } as const);
 
 export type MurmurQueueName = (typeof MURMUR_QUEUES)[keyof typeof MURMUR_QUEUES];
@@ -100,7 +101,6 @@ export class MurmurDurableScheduler {
         MURMUR_QUEUES.SCOUT_DISCOVER,
         MURMUR_QUEUES.TRADE_EXECUTE,
         MURMUR_QUEUES.ORACLE_SETTLE,
-        MURMUR_QUEUES.TRUST_VERIFY,
       ]) {
         await this.boss.unschedule(queueName).catch(() => undefined);
       }

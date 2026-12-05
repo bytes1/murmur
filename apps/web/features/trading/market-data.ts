@@ -70,7 +70,7 @@ export function useMarketEvents() {
       if (timer !== undefined) return;
       timer = window.setTimeout(() => { timer = undefined; refreshTradingData(); }, 5000);
     };
-    for (const event of ["market.created_unfunded", "market.funded_published", "market.trade_confirmed", "market.resolved"]) {
+    for (const event of ["market.created_unfunded", "market.funded_published", "market.trade_confirmed", "market.resolved", "AGENT_VERIFIED", "AGENT_REVOKED", "AGENT_ATTESTATION_ISSUED", "AGENT_ATTESTATION_REFRESHED", "REVOCATION_PROPAGATED"]) {
       stream.addEventListener(event, queueRefresh);
     }
     return () => { stream.close(); window.clearTimeout(timer); };
@@ -113,7 +113,18 @@ export function useTradingClock(interval = 5000) {
 }
 
 export type PriceSample = { yesPriceBps: number; noPriceBps: number; capturedAtUtc: string };
-export type Creator = { name: string; solanaPublicKey: string | null };
+export type Creator = {
+  id?: string;
+  name: string;
+  kind?: "execution_agent" | "supporting_service";
+  capability?: string | null;
+  solanaPublicKey: string | null;
+  concordiumStatus?: string;
+  concordiumVerifiedAt?: string | null;
+  concordiumTokenId?: string | null;
+  cardUrl?: string | null;
+  active?: boolean;
+};
 export type MarketOverview = {
   id: string; title: string; category: string; chainAddress: string; authorityMode: string;
   tradingEndAtUtc: string; observationAtUtc: string; createdAt: string; publishedAt: string | null;

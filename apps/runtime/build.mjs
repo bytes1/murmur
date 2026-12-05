@@ -21,10 +21,11 @@ await build({
     "pg-boss",
     "hono",
     "@hono/node-server",
+    "@concordium/web-sdk",
+    "@concordium/web-sdk/nodejs",
     "zod",
     "bufferutil",
     "utf-8-validate",
-    "bigint-buffer",
   ],
   alias: {
     "@murmur/core": resolve(root, "packages/core/src/index.ts"),

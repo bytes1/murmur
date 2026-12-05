@@ -1,4 +1,8 @@
-import type { AgentCapabilityName, CitizenKind } from "@murmur/core";
+import type {
+  AgentCapabilityName,
+  CitizenKind,
+  PublicAgentTrustSummary,
+} from "@murmur/core";
 
 export type Vector3Tuple = readonly [number, number, number];
 export type Vector2Tuple = readonly [number, number];
@@ -94,6 +98,7 @@ export interface RuntimeAgentSnapshot {
   readonly agentCardUrl: string | null;
   readonly agentCardSha256: string | null;
   readonly active: boolean;
+  readonly trust?: PublicAgentTrustSummary;
 }
 
 export interface RuntimeConfigSnapshot {

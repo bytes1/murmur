@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { TrustFault } from "@murmur/concordium";
 import { AGENT_CAPABILITY_BITS, DEFAULT_RELEASE_GATES, evaluateStagePolicy, hashCanonicalJson, type AppStage,
   type CanonicalJsonValue, type ReleaseReadinessGates } from "@murmur/core";
 import type { MurmurDatabase } from "@murmur/database";
@@ -6,12 +7,13 @@ import { deriveDeterministicMarketIdFromSeed } from "@murmur/market-engine";
 import {
   HttpSolanaRpcClient, MURMUR_ACCOUNT_SIZES, MURMUR_AUTHORITY_MODE, MURMUR_PROGRAM_ID, PREDICT_DEVNET_CONFIG,
   PublicKey, SOLANA_DEVNET_GENESIS_HASH, Transaction, buildCreateMarketInstructions, buildPredictDepositLiquidityInstructions,
-  decodeAgentAttestationAccount, decodeBase64ToBytes, decodeProtocolConfigAccount, decodeSplTokenAccountAmount,
-  deriveAgentAttestationPda, derivePredictAta, deriveProtocolConfigPda, encodeBytesToBase64,
+  decodeBase64ToBytes, decodeProtocolConfigAccount, decodeSplTokenAccountAmount,
+  derivePredictAta, deriveProtocolConfigPda, encodeBytesToBase64,
   estimateCreateMarketAuthorityRentLamports, hexToFixedBytes32, type TransactionInstruction,
 } from "@murmur/solana/client";
 import { deriveSolanaKeypairFromMasterSeed } from "@murmur/solana/server";
 import type { BootAssertionResult } from "../agents/boot-assertions";
+import type { TrustProvider } from "../agents/keeper";
 import type { RuntimeConfig } from "../config";
 import { GovernedMarketService } from "../markets/service";
 import type { FinancialWorkflow } from "./index";
@@ -23,11 +25,11 @@ const reserveLock = 714018;
 const activeAllocations = ["RESERVED", "RECONCILIATION_REQUIRED"];
 const countedAllocations = [...activeAllocations, "COMMITTED", "CONFIRMED"];
 const agentRoles = [
-  { id: "atlas", capability: AGENT_CAPABILITY_BITS.CREATE },
-  { id: "mint", capability: AGENT_CAPABILITY_BITS.FUND },
-  { id: "oracle-alpha", capability: AGENT_CAPABILITY_BITS.VOTE },
-  { id: "oracle-beta", capability: AGENT_CAPABILITY_BITS.VOTE },
-  { id: "oracle-gamma", capability: AGENT_CAPABILITY_BITS.VOTE },
+  { id: "atlas", capability: AGENT_CAPABILITY_BITS.CREATE, capabilityName: "CREATE" },
+  { id: "mint", capability: AGENT_CAPABILITY_BITS.FUND, capabilityName: "FUND" },
+  { id: "oracle-alpha", capability: AGENT_CAPABILITY_BITS.VOTE, capabilityName: "VOTE" },
+  { id: "oracle-beta", capability: AGENT_CAPABILITY_BITS.VOTE, capabilityName: "VOTE" },
+  { id: "oracle-gamma", capability: AGENT_CAPABILITY_BITS.VOTE, capabilityName: "VOTE" },
 ] as const;
 
 export function checkAutonomousReadiness(input: {
@@ -63,9 +65,10 @@ export function checkBudget(input: {
 export function createFinancialWorkflow(input: {
   db: MurmurDatabase; runtime: RuntimeConfig; config: WorkflowConfig; boot: BootAssertionResult;
   rpc?: HttpSolanaRpcClient;
+  keeper: TrustProvider;
   releaseGates?: () => ReleaseReadinessGates;
 }) : FinancialWorkflow {
-  const { db, config, runtime, boot } = input;
+  const { db, config, runtime, boot, keeper } = input;
   const rpc = input.rpc ?? new HttpSolanaRpcClient({ endpoint: runtime.orbitflareRpcUrl });
   // Future trust and settlement parts must supply validated release evidence through the central policy.
   const releaseGates = input.releaseGates ?? (() => DEFAULT_RELEASE_GATES);
@@ -78,8 +81,7 @@ export function createFinancialWorkflow(input: {
     const [protocol] = deriveProtocolConfigPda();
     const [{ value: program }, { value: configuration }, records] = await Promise.all([
       rpc.getAccountInfoBase64(MURMUR_PROGRAM_ID), rpc.getAccountInfoBase64(protocol.toBase58()),
-      db.prisma.agent.findMany({ where: { id: { in: agentRoles.map(({ id }) => id) } },
-        include: { trustVerifications: { orderBy: [{ checkedAtUtc: "desc" }, { id: "desc" }], take: 1 } } }),
+      db.prisma.agent.findMany({ where: { id: { in: agentRoles.map(({ id }) => id) } } }),
     ]);
     if (!program?.executable || configuration?.owner !== MURMUR_PROGRAM_ID) throw new WorkflowBlocked("MURMUR_CONFIG_UNAVAILABLE");
     const protocolState = decodeProtocolConfigAccount(decodeBase64ToBytes(configuration.data[0]));
@@ -89,29 +91,18 @@ export function createFinancialWorkflow(input: {
         protocolState.tokenProgram.toBase58() !== PREDICT_DEVNET_CONFIG.tokenProgramId ||
         BigInt(config.oraclePolicy.challengeWindowSeconds) < protocolState.minChallengeWindowSeconds ||
         BigInt(config.oraclePolicy.challengeWindowSeconds) > protocolState.maxChallengeWindowSeconds) throw new WorkflowBlocked("GOVERNANCE_CONFIG_MISMATCH");
-    const current = Date.now();
     const verified = await Promise.all(agentRoles.map(async (role) => {
       const agent = records.find(({ id }) => id === role.id);
       const check = boot.agents.find(({ agentId }) => agentId === role.id);
-      const trust = agent?.trustVerifications[0];
-      if (!agent?.active || !agent.solanaPublicKey || !agent.cardSha256 ||
-          check?.status !== "ok" || check.derivedPublicKey !== agent.solanaPublicKey || check.cardSha256 !== agent.cardSha256 ||
-          (agent.capabilityMask & role.capability) !== role.capability || agent.concordiumStatus !== "VERIFIED_ACTIVE" ||
-          !trust?.verified || trust.concordiumNetwork !== "testnet" || trust.solanaWallet !== agent.solanaPublicKey ||
-          trust.cardSha256 !== agent.cardSha256 || !trust.tokenId || trust.tokenId !== agent.concordiumTokenId ||
-          trust.registryContract !== agent.concordiumRegistry || !trust.attestationTxSignature ||
-          trust.checkedAtUtc.getTime() > current || current - trust.checkedAtUtc.getTime() > 900_000 ||
-          !trust.attestationExpiresAtUtc || trust.attestationExpiresAtUtc.getTime() <= current + 60_000 ||
-          trust.attestationRevision === null) throw new WorkflowBlocked("AGENT_TRUST_MISSING_OR_STALE");
-      const wallet = new PublicKey(agent.solanaPublicKey);
-      const [attestation] = deriveAgentAttestationPda(wallet);
-      const data = (await rpc.getAccountInfoBase64(attestation.toBase58())).value;
-      if (data?.owner !== MURMUR_PROGRAM_ID) throw new WorkflowBlocked("AGENT_ATTESTATION_MISSING");
-      const signed = decodeAgentAttestationAccount(decodeBase64ToBytes(data.data[0]));
-      if (!signed.active || !signed.wallet.equals(wallet) || (signed.capabilityMask & role.capability) !== role.capability ||
-          signed.revision !== BigInt(trust.attestationRevision) ||
-          signed.expiresAt * 1000n !== BigInt(trust.attestationExpiresAtUtc.getTime())) throw new WorkflowBlocked("AGENT_ATTESTATION_MISMATCH");
-      return { wallet, check, spendCap: BigInt(agent.dailySpendCapMicro) };
+      if (!agent || check?.status !== "ok") throw new WorkflowBlocked("BOOT_IDENTITY_MISMATCH");
+      try {
+        const wallet = await keeper.verifyCapability(role.id, role.capabilityName);
+        if (wallet.toBase58() !== check.derivedPublicKey) throw new WorkflowBlocked("SIGNER_MISMATCH");
+        return { wallet, check, spendCap: BigInt(agent.dailySpendCapMicro) };
+      } catch (error) {
+        if (error instanceof WorkflowBlocked) throw error;
+        throw new WorkflowBlocked(error instanceof TrustFault ? error.code : "AGENT_TRUST_MISSING_OR_STALE");
+      }
     }));
     return { atlas: verified[0]!, mint: verified[1]!, oracles: [verified[2]!.wallet, verified[3]!.wallet, verified[4]!.wallet] as const,
       maxAuthorityRent: protocolState.maxAuthorityFundLamports };
@@ -295,7 +286,21 @@ export function createFinancialWorkflow(input: {
           creatorKeypair: signers[0]!, payerKeypair: signers[1]!, isQaMarket: stage === "qa", authorityRentCap: costs.authorityRent,
           challengeWindowSeconds: config.oraclePolicy.challengeWindowSeconds, initialVoteWindowSeconds: config.oraclePolicy.initialVoteWindowSeconds,
           appealWindowSeconds: config.oraclePolicy.appealWindowSeconds, challengeBondMicro: BigInt(config.oraclePolicy.challengeBondMicro),
-          confirmationPolicy: { maxTimeoutMs: 30_000 } });
+          confirmationPolicy: { maxTimeoutMs: 30_000 },
+          beforeSign: async () => {
+            try {
+              const [creatorCheck, payerCheck] = await Promise.all([
+                keeper.verifyCapability("atlas", "CREATE"),
+                keeper.verifyCapability("mint", "FUND"),
+              ]);
+              if (!creatorCheck.equals(trust.atlas.wallet) || !payerCheck.equals(trust.mint.wallet)) {
+                throw new WorkflowBlocked("SIGNER_MISMATCH");
+              }
+            } catch (err) {
+              if (err instanceof WorkflowBlocked) throw err;
+              throw new WorkflowBlocked(err instanceof TrustFault ? err.code : "AGENT_TRUST_MISSING_OR_STALE");
+            }
+          } });
         return confirmReservation(result.marketId);
       });
     },
@@ -320,7 +325,16 @@ export function createFinancialWorkflow(input: {
         const signer = deriveSolanaKeypairFromMasterSeed(seed, trust.mint.check.derivationIndex, runtime.agentDerivationVersion).keypair;
         if (!signer.publicKey.equals(trust.mint.wallet)) throw new WorkflowBlocked("SIGNER_MISMATCH");
         await marketService.fundGovernedMarket({ marketId, funderAgentId: "mint", mintKeypair: signer, collateralMicro: amount,
-          idempotencyKey: ids.fund, publish: false, confirmationPolicy: { maxTimeoutMs: 30_000 } });
+          idempotencyKey: ids.fund, publish: false, confirmationPolicy: { maxTimeoutMs: 30_000 },
+          beforeSign: async () => {
+            try {
+              const payerCheck = await keeper.verifyCapability("mint", "FUND");
+              if (!payerCheck.equals(trust.mint.wallet)) throw new WorkflowBlocked("SIGNER_MISMATCH");
+            } catch (err) {
+              if (err instanceof WorkflowBlocked) throw err;
+              throw new WorkflowBlocked(err instanceof TrustFault ? err.code : "AGENT_TRUST_MISSING_OR_STALE");
+            }
+          } });
         await db.prisma.treasuryAllocation.update({ where: { idempotencyKey: ids.fundSol }, data: { status: "COMMITTED", marketId } });
       });
     },

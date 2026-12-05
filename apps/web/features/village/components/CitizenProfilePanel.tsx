@@ -9,8 +9,8 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { AgentIdentityBadge } from "@/features/agents";
 import { getCitizenConfigById } from "../config/agent-registry";
 import { getHubById } from "../config/hub-registry";
 import type { RuntimeVillageDataState } from "../hooks/use-runtime-village-data";
@@ -72,21 +72,29 @@ export function CitizenProfilePanel({ runtimeData }: CitizenProfilePanelProps) {
             <h2 className="text-base font-semibold tracking-tight text-white">
               {citizen.name}
             </h2>
-            {isExecution ? (
-              <Badge
-                variant="outline"
-                className="border-emerald-500/50 bg-emerald-500/15 font-mono text-[10px] uppercase text-emerald-300"
-              >
-                Execution Agent · {citizen.capability}
-              </Badge>
-            ) : (
-              <Badge
-                variant="secondary"
-                className="font-mono text-[10px] uppercase text-slate-300"
-              >
-                Supporting Service · No Signing Key
-              </Badge>
-            )}
+            <AgentIdentityBadge
+              kind={citizen.kind}
+              state={
+                liveRuntime?.trust?.lifecycleState ??
+                liveRuntime?.concordiumStatus ??
+                (runtimeData.status === "offline"
+                  ? "UNAVAILABLE"
+                  : "UNREGISTERED")
+              }
+              badgeStatus={liveRuntime?.trust?.badgeStatus}
+              active={liveRuntime?.active ?? true}
+              capability={citizen.capability}
+              executionEligible={
+                liveRuntime?.trust?.dimensions.executionEligible ?? false
+              }
+              showExecutionAuth={isExecution}
+              tokenId={liveRuntime?.trust?.tokenId}
+              attestationExpiresAtUtc={
+                liveRuntime?.trust?.attestationExpiresAtUtc
+              }
+              lastVerifiedAtUtc={liveRuntime?.trust?.lastVerifiedAtUtc}
+              compact
+            />
           </div>
           <p className="text-xs text-slate-300">{citizen.roleLabel}</p>
         </div>
@@ -142,7 +150,9 @@ export function CitizenProfilePanel({ runtimeData }: CitizenProfilePanelProps) {
                 Concordium CIS-8004
               </span>
               <span className="text-amber-300">
-                {liveRuntime?.concordiumStatus ?? "Verification Pending"}
+                {liveRuntime?.trust?.tokenId
+                  ? `${liveRuntime.trust.lifecycleState} · #${liveRuntime.trust.tokenId}`
+                  : liveRuntime?.concordiumStatus ?? "UNREGISTERED"}
               </span>
             </div>
             <div className="border-t border-slate-800/80 pt-2">

@@ -14,6 +14,9 @@ import {
   runBootIntegrityCheck,
   type BootAssertionResult,
 } from "./agents/boot-assertions";
+import { createVerificationChallengeService } from "./agents/challenges";
+import { registerTrustVerificationJobs } from "./agents/jobs";
+import { createKeeper } from "./agents/keeper";
 import { createRuntimeApp } from "./api/app";
 import { loadLocalEnvFallback, parseRuntimeConfig } from "./config";
 import { evaluateRuntimeRequestPolicy, loadRuntimeStageConfig } from "./policies/index";
@@ -161,6 +164,17 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
     );
   }
 
+  const keeper = createKeeper({
+    db,
+    runtime: config,
+    boot: bootAssertion,
+    env: mergedEnv,
+  });
+  const challenges = createVerificationChallengeService({
+    db,
+    expectedOrigin: config.allowedOrigin,
+  });
+
   // 4. Start pg-boss on Neon direct connection in isolated pgboss schema
   const scheduler = new MurmurDurableScheduler(config.database);
   try {
@@ -168,9 +182,15 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
       enableAutonomousSchedules: bootAssertion.schedulingEnabled &&
         evaluateRuntimeRequestPolicy({ config: loadRuntimeStageConfig(mergedEnv) }).canRunAutonomousExecution,
     });
+    await registerTrustVerificationJobs({
+      db,
+      scheduler,
+      keeper,
+      bootLocked: bootAssertion.mode === "mismatch_locked",
+    });
     await registerMarketWorkflow({ scheduler, db, config: workflowConfig, stage: config.appStage,
       locked: bootAssertion.mode === "mismatch_locked",
-      finance: createFinancialWorkflow({ db, runtime: config, config: workflowConfig, boot: bootAssertion }) });
+      finance: createFinancialWorkflow({ db, runtime: config, config: workflowConfig, boot: bootAssertion, keeper }) });
   } catch {
     await scheduler.stop().catch(() => undefined);
     await db.disconnect();
@@ -183,6 +203,9 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
   const app = createRuntimeApp({
     config,
     db,
+    keeper,
+    challenges,
+    scheduler,
     probes: {
       async getOrbitFlareStatus() {
         if (Date.now() - lastChainProbeAt > 30_000) {

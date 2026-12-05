@@ -24,6 +24,7 @@ packages/database/src/generated/
 wallets/
 .keys/
 secrets/
+.local-trust-bundles/
 
 # Solana / Anchor / Rust local build artifacts
 contracts/solana/target/

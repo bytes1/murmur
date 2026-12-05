@@ -10,6 +10,8 @@ export const CONCORDIUM_NETWORK = "testnet" as const;
 
 export const CONCORDIUM_TESTNET_CONFIG = Object.freeze({
   network: CONCORDIUM_NETWORK,
+  genesisHash: "4221332d34e1694168c2a0c0b3fd0f273809612cb13d000d5c2e00e85f50f796",
+  caip2: "ccd:4221332d34e1694168c2a0c0b3fd0f27",
   grpcEndpoint: "grpc.testnet.concordium.com:20000",
   nodeUrl: "https://grpc.testnet.concordium.com:20000",
   mcpUrl: "https://agent-registry-mcp.concordium.com/mcp",
@@ -42,6 +44,12 @@ export type ConcordiumVerificationState =
   | "PENDING_CARD_DEPLOY"
   | "PENDING_OWNER_ACTION"
   | "VERIFIED_ACTIVE"
+  | "REGISTERED"
+  | "KEY_BINDING_INVALID"
+  | "CARD_INVALID"
+  | "STALE"
+  | "UNAVAILABLE"
+  | "OPERATOR_DISABLED"
   | "REVOKED"
   | "EXPIRED";
 
@@ -62,3 +70,7 @@ export interface ConcordiumIdentitySnapshot {
   readonly card: AgentCardReference | null;
   readonly verifiedAtUtc: string | null;
 }
+
+export * from "./registry";
+export * from "./cards";
+export * from "./grpc-submitter";

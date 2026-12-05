@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { sha256Hex } from "../crypto/canonical";
+import rawBundledCardsManifest from "./cards-manifest.json";
 import type { MurmurCitizenDefinition } from "./registry";
 
 export const AGENT_CARD_VERSION = "v1" as const;
@@ -12,6 +13,15 @@ export const AgentCardV1Schema = z.object({
   description: z.string().min(1),
   url: z.string().url(),
   version: z.string().min(1),
+  type: z.literal("https://eips.ethereum.org/EIPS/eip-8004#registration-v1").optional(),
+  image: z.string().url().optional(),
+  services: z.array(z.object({ name: z.string(), endpoint: z.string().url(), version: z.string() })).optional(),
+  supportedInterfaces: z.array(z.object({ url: z.string().url(), protocolBinding: z.string(), protocolVersion: z.string() })).optional(),
+  defaultInputModes: z.array(z.string()).optional(),
+  defaultOutputModes: z.array(z.string()).optional(),
+  x402Support: z.literal(false).optional(),
+  active: z.literal(true).optional(),
+  registrations: z.array(z.object({ agentId: z.number().safe().int().nonnegative(), agentRegistry: z.string() })).optional(),
   provider: z.object({
     organization: z.string().min(1),
     url: z.string().url(),
@@ -115,6 +125,13 @@ export function buildAgentCardV1(params: {
   const normalizedOrigin = appOrigin.replace(/\/+$/, "");
   const cardUrl = buildAgentCardUrl(normalizedOrigin, agent.id);
   const derivationPath = `m/44'/501'/${agent.derivationIndex}'/0'`;
+  const deploymentFields = normalizedOrigin.startsWith("https://") ? {
+    type: "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
+    image: `${normalizedOrigin}/globe.svg`,
+    services: [{ name: "Murmur Embassy", endpoint: `${normalizedOrigin}/agents#${agent.id}`, version: "1.0.0" }],
+    supportedInterfaces: [], defaultInputModes: [], defaultOutputModes: ["application/json"],
+    x402Support: false, active: true, registrations: [],
+  } : {};
 
   return AgentCardV1Schema.parse({
     schemaVersion: "murmur.agent-card.v1",
@@ -124,6 +141,7 @@ export function buildAgentCardV1(params: {
     description: `${agent.roleLabel}: ${agent.responsibility}`,
     url: cardUrl,
     version: "1.0.0",
+    ...deploymentFields,
     provider: {
       organization: "Murmur Protocol (Devnet / Testnet)",
       url: normalizedOrigin,
@@ -189,3 +207,6 @@ export async function hashAgentCardBytes(
 ): Promise<string> {
   return sha256Hex(serialized);
 }
+
+export const BUNDLED_AGENT_CARDS_MANIFEST: AgentCardsManifest =
+  AgentCardsManifestSchema.parse(rawBundledCardsManifest);

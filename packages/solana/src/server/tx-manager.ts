@@ -67,6 +67,7 @@ export interface ExecuteTransactionParams {
   readonly feePayer: Keypair;
   readonly additionalSigners?: readonly Keypair[];
   readonly confirmationPolicy?: Partial<HttpConfirmationPolicy>;
+  readonly beforeSign?: () => Promise<void>;
   /**
    * Optional idempotent business-state guard checked before rebuilding/re-signing
    * after an `EXPIRED_UNKNOWN` or `TIMEOUT_UNKNOWN` intent. If it returns true,
@@ -212,6 +213,7 @@ export class SolanaTransactionManager {
     const sizeCheck = measureAndAssertLegacyTxSize(tx);
 
     // 4. Sign and simulate BEFORE broadcast.
+    await params.beforeSign?.();
     tx.sign(...signers);
     const rawSignedBytes = tx.serialize();
     const rawSignedBase64 = encodeBytesToBase64(rawSignedBytes);

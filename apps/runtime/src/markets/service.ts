@@ -179,6 +179,7 @@ export interface CreateGovernedMarketRequest {
   readonly isQaMarket: boolean;
   readonly isSmokeTest?: boolean;
   readonly confirmationPolicy?: Partial<HttpConfirmationPolicy>;
+  readonly beforeSign?: () => Promise<void>;
   readonly authorityRentCap?: bigint;
 }
 
@@ -200,6 +201,7 @@ export interface FundGovernedMarketRequest {
   readonly collateralMicro: MicroAmount;
   readonly idempotencyKey?: string;
   readonly confirmationPolicy?: Partial<HttpConfirmationPolicy>;
+  readonly beforeSign?: () => Promise<void>;
   readonly publish?: boolean;
 }
 
@@ -406,6 +408,7 @@ export class GovernedMarketService {
       feePayer: payerKeypair,
       additionalSigners: [req.creatorKeypair],
       confirmationPolicy: req.confirmationPolicy,
+      beforeSign: req.beforeSign,
       checkOnChainAlreadyApplied: async () => {
         const [recordAcc, upstreamAcc] = await Promise.all([
           this.rpc.getAccountInfoBase64(derived.marketRecordPda.toBase58()),
@@ -592,6 +595,7 @@ export class GovernedMarketService {
       instructions,
       feePayer: req.mintKeypair,
       confirmationPolicy: req.confirmationPolicy,
+      beforeSign: req.beforeSign,
       checkOnChainAlreadyApplied: verifyDeposit,
       metadata: {
         marketId: market.id,

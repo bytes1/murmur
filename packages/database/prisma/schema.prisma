@@ -20,11 +20,17 @@ model Agent {
   cardVersion          String?
   cardUrl              String?
   cardSha256           String?
-  concordiumStatus     String               @default("UNREGISTERED")
-  concordiumRegistry   String?
-  concordiumTokenId    String?
-  concordiumVerifiedAt DateTime?            @db.Timestamptz(6)
-  active               Boolean              @default(true)
+  concordiumStatus       String               @default("UNREGISTERED")
+  concordiumRegistry     String?
+  concordiumTokenId      String?
+  concordiumTokenAddress String?
+  concordiumRegTxHash    String?
+  cis8BindingTxHash      String?
+  concordiumVerifiedAt   DateTime?            @db.Timestamptz(6)
+  revokedAtUtc           DateTime?            @db.Timestamptz(6)
+  revocationReason       String?
+  revocationSource       String?
+  active                 Boolean              @default(true)
   dailySpendCapMicro   String               @default("50000000")
   maxTradeMicro        String               @default("5000000")
   createdAt            DateTime             @default(now()) @db.Timestamptz(6)
@@ -297,12 +303,30 @@ model TrustVerification {
   attestationRevision     Int?
   attestationExpiresAtUtc DateTime? @db.Timestamptz(6)
   attestationTxSignature  String?
+  detailsJson             Json?
   checkedAtUtc            DateTime  @default(now()) @db.Timestamptz(6)
   errorReason             String?
 
   agent                   Agent     @relation(fields: [agentId], references: [id], onDelete: Restrict)
 
   @@index([agentId, checkedAtUtc])
+}
+
+model AgentVerificationChallenge {
+  nonce            String    @id
+  wallet           String
+  domain           String
+  operation        String
+  solanaNetwork    String    @default("devnet")
+  deploymentId     String
+  canonicalMessage String
+  issuedAt         DateTime  @db.Timestamptz(6)
+  expiresAt        DateTime  @db.Timestamptz(6)
+  consumedAt       DateTime? @db.Timestamptz(6)
+
+  @@index([expiresAt])
+  @@index([wallet, issuedAt])
+  @@index([wallet, expiresAt])
 }
 
 model ActivityEvent {

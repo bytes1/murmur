@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AgentIdentityBadge } from "@/features/agents";
 import { explorer, useTradingClock, useTradingQuery, type MarketDetail as MarketData } from "./market-data";
 import { MarketEmptyState } from "./market-browser";
 import { categoryLabel, TradingLayout } from "./trading-layout";
@@ -52,10 +53,22 @@ export function MarketDetail({ id, initialTrade }: { id: string; initialTrade?: 
           <section className="rounded-md border bg-trading-surface p-3.5">
             <h2 className="mb-2 text-sm font-semibold">Market information</h2>
             <dl className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
-              <div><dt className="text-muted-foreground">Creator</dt><dd className="mt-0.5">{market.proposer.solanaPublicKey
-                ? <a href={explorer(`address/${market.proposer.solanaPublicKey}`)} className="text-primary" target="_blank" rel="noreferrer">{market.proposer.name}</a>
-                : market.proposer.name}</dd></div>
-              <div><dt className="text-muted-foreground">Identity</dt><dd className="mt-0.5">{market.proposer.concordiumStatus === "VERIFIED_ACTIVE" && market.proposer.concordiumVerifiedAt ? `Concordium verified ${formatDate(market.proposer.concordiumVerifiedAt)}` : "No active Concordium verification"}</dd></div>
+              <div><dt className="text-muted-foreground">Creator</dt><dd className="mt-0.5 flex flex-wrap items-center gap-1.5">{market.proposer.solanaPublicKey
+                ? <a href={explorer(`address/${market.proposer.solanaPublicKey}`)} className="text-primary hover:underline" target="_blank" rel="noreferrer">{market.proposer.name}</a>
+                : market.proposer.name}
+                <Link href="/agents" className="text-[11px] text-muted-foreground hover:text-foreground">(Embassy)</Link></dd></div>
+              <div><dt className="text-muted-foreground">Identity</dt><dd className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                <AgentIdentityBadge
+                  kind={market.proposer.kind ?? "execution_agent"}
+                  state={market.proposer.concordiumStatus}
+                  active={market.proposer.active ?? true}
+                  capability={market.proposer.capability}
+                  tokenId={market.proposer.concordiumTokenId}
+                  lastVerifiedAtUtc={market.proposer.concordiumVerifiedAt}
+                  compact
+                />
+                <span className="text-muted-foreground">{market.proposer.concordiumStatus === "VERIFIED_ACTIVE" && market.proposer.concordiumVerifiedAt ? `Verified ${formatDate(market.proposer.concordiumVerifiedAt)}` : "No active Concordium verification"}</span>
+              </dd></div>
               <div><dt className="text-muted-foreground">Created</dt><dd className="mt-0.5">{formatDate(market.createdAt)}</dd></div>
               {market.initialPrice && <div><dt className="text-muted-foreground">Opening prices</dt><dd className="mt-0.5">YES {percent(market.initialPrice.yesPriceBps)} · NO {percent(market.initialPrice.noPriceBps)}</dd></div>}
               <div><dt className="text-muted-foreground">Trading ends</dt><dd className="mt-0.5">{formatDate(market.tradingEndAtUtc)}</dd></div>
