@@ -19,6 +19,12 @@ import { createVerificationChallengeService } from "./agents/challenges";
 import { registerTrustVerificationJobs } from "./agents/jobs";
 import { createKeeper } from "./agents/keeper";
 import { createRuntimeApp } from "./api/app";
+import { createCommerceChain } from "./commerce/concordium";
+import { CommerceError, parseCommerceConfig } from "./commerce/config";
+import { createCommerceIdentity } from "./commerce/identity";
+import { createCommerceReadApi } from "./commerce/read-api";
+import { createCommerceService } from "./commerce/service";
+import { WorkflowBlocked } from "./workflows/proposals";
 import { loadLocalEnvFallback, parseRuntimeConfig } from "./config";
 import { createDemoController } from "./demo/controller";
 import { createDemoRoutes } from "./demo/routes";
@@ -35,7 +41,7 @@ import {
   parseOracleRuntimeConfig,
   registerOracleRuntime,
 } from "./oracle";
-import { workflowLanguageModel } from "./workflows/research";
+import { createResearchModel, workflowLanguageModel } from "./workflows/research";
 
 export function createRuntimeBootstrapSummary(
   env: Record<string, string | undefined> = process.env,
@@ -197,9 +203,26 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
 
   // 4. Start pg-boss on Neon direct connection in isolated pgboss schema
   const scheduler = new MurmurDurableScheduler(config.database);
+  let commerceConfigurationInvalid = false;
+  const commerceConfig = (() => {
+    try { return parseCommerceConfig(mergedEnv, config.appOrigin); }
+    catch (error) {
+      commerceConfigurationInvalid = true;
+      console.warn("[@murmur/runtime] Commerce configuration rejected", error instanceof CommerceError ? error.code : "INVALID_COMMERCE_CONFIG");
+      return parseCommerceConfig({}, config.appOrigin);
+    }
+  })();
+  const commerceChain = createCommerceChain(commerceConfig);
+  const commerce = createCommerceService({ db, runtime: config, config: commerceConfig, chain: commerceChain, scheduler,
+    model: createResearchModel(workflowConfig), workflow: workflowConfig, identity: createCommerceIdentity(commerceConfig, config, keeper, bootAssertion) });
+  const commerceReads = createCommerceReadApi(db, commerceConfig, config.appStage, commerceChain);
+  const paidResearch = commerceConfigurationInvalid && mergedEnv.AGENT_RESEARCH_MODE?.trim() === "paid" ?
+    async () => { throw new WorkflowBlocked("COMMERCE_CONFIGURATION_REQUIRED"); } :
+    commerceConfig.mode === "paid" ? commerce.consume : undefined;
   const demo = parseBooleanSwitch(mergedEnv.ENABLE_DEMO_DIRECTOR, false) && config.appStage === "qa" ?
     createDemoController({ db, runtime: config, config: tradingConfig, workflow: workflowConfig,
-      boot: bootAssertion, keeper, oracle: oracleService, scheduler }) : null;
+      boot: bootAssertion, keeper, oracle: oracleService, scheduler,
+      commerce: { authorize: commerce.authorize, status: commerceReads.operatorStatus } }) : null;
   try {
     await scheduler.start({
       enableAutonomousSchedules: bootAssertion.schedulingEnabled &&
@@ -212,8 +235,9 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
       bootLocked: bootAssertion.mode === "mismatch_locked",
     });
     await registerMarketWorkflow({ scheduler, db, config: workflowConfig, stage: config.appStage,
-      locked: bootAssertion.mode === "mismatch_locked",
+      locked: bootAssertion.mode === "mismatch_locked", paidResearch,
       finance: createFinancialWorkflow({ db, runtime: config, config: workflowConfig, boot: bootAssertion, keeper }) });
+    await commerce.register();
     await registerMarketIndexer(db, config, tradingConfig, scheduler);
     await registerAgentTrading({ db, runtime: config, config: tradingConfig, workflow: workflowConfig, boot: bootAssertion, keeper }, scheduler);
     await registerOracleRuntime({
@@ -240,6 +264,7 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
     challenges,
     scheduler,
     oracleService,
+    commerceRoutes: [commerce.routes, commerceReads.app],
     demoRoutes: demo ? createDemoRoutes({ controller: demo, origin: config.allowedOrigin, secret: keeper.config.adminSecret }) : undefined,
     probes: {
       async getOrbitFlareStatus() {

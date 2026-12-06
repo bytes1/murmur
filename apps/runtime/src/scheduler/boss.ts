@@ -25,6 +25,8 @@ export const MURMUR_QUEUES = Object.freeze({
   TRUST_SWEEP: "murmur.trust.sweep",
   DEMO_RUN: "murmur.demo.run",
   DEMO_RECOVER: "murmur.demo.recover",
+  COMMERCE_PAYMENT: "murmur.commerce.payment",
+  COMMERCE_RECOVER: "murmur.commerce.recover",
 } as const);
 
 export type MurmurQueueName = (typeof MURMUR_QUEUES)[keyof typeof MURMUR_QUEUES];

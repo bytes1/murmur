@@ -18,6 +18,9 @@ const scenarios = [
     steps: ["Inspect committed rules and evidence", "Submit any legitimate challenge in the tribunal", "Track independent review, settlement, and bond recovery"] },
   { id: "identity", title: "Verifiable agent identity", kinds: ["verify_agent", "refresh_attestation"],
     steps: ["Compare the public card and registry entry", "Reverify the external Solana key binding", "Check the latest attestation and capability"] },
+  { id: "commerce", title: "Agent commerce", kinds: ["commerce_purchase"],
+    steps: ["Select a discovered event awaiting research", "Request an eligible Atlas purchase from Sage",
+      "Follow the x402 quote, Concordium finalization, report delivery, and Atlas proposal"] },
 ] as const;
 
 const actions = {
@@ -28,6 +31,7 @@ const actions = {
   oracle_vote: ["Request eligible evidence evaluation and vote", "marketId"],
   process_market: ["Process eligible timeout, finalization, or settlement", "marketId"],
   reconcile_market: ["Reconcile governed market state", "marketId"], index_market: ["Refresh market index checkpoint", "marketId"],
+  commerce_purchase: ["Authorize eligible Sage research purchase", "sourceEventId"],
 } as const;
 
 type Kind = keyof typeof actions;
@@ -36,6 +40,7 @@ type Snapshot = {
   stage: string; autonomousExecution: boolean; boot: string;
   infrastructure: unknown; blockchain: unknown; agents: unknown; releaseReadiness: unknown;
   checkpoints: unknown; tasks: unknown;
+  commerce?: { sources: { id: string; title: string; observationAtUtc: string }[]; service?: { qaPurchasesEnabled?: boolean } } | null;
   markets: { id: string; title: string; onchainStatus: string; observationAtUtc: string }[] | null;
 };
 type Run = {
@@ -273,6 +278,7 @@ export function DemoDirector() {
         {scenario.id === "human" && <Link className="block text-sm text-primary underline" href="/markets/crypto">Open markets</Link>}
         {(scenario.id === "oracle" || scenario.id === "challenge") && <Link className="block text-sm text-primary underline" href="/oracle">Open the Tribunal</Link>}
         {scenario.id === "identity" && <Link className="block text-sm text-primary underline" href="/agents">Open the Embassy</Link>}
+        {scenario.id === "commerce" && <Link className="block text-sm text-primary underline" href="/services">Open Agent Services</Link>}
         <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
           <label className="text-sm">Workflow
             <select className={field} value={kind} onChange={(event) => setKind(event.target.value as Kind)}>
@@ -290,6 +296,13 @@ export function DemoDirector() {
               </option>)}
             </select>
           </label>}
+          {actions[kind][1] === "sourceEventId" && <label className="text-sm">Discovered event
+            <select className={field} name="sourceEventId" required>
+              <option value="">Choose an event</option>
+              {snapshot?.commerce?.sources?.map(({ id, title, observationAtUtc }) =>
+                <option key={id} value={id}>{title} · observes {observationAtUtc}</option>)}
+            </select>
+          </label>}
           {(actions[kind][1] === "agentId" || kind === "oracle_vote") && <label className="text-sm">Execution agent
             <select key={kind} className={field} name="agentId" required>
               {(kind === "analyze" ? ["bull", "bear"] : kind === "oracle_vote" ? ["oracle-alpha", "oracle-beta", "oracle-gamma"] :
@@ -297,7 +310,8 @@ export function DemoDirector() {
                 .map((agent) => <option key={agent}>{agent}</option>)}
             </select>
           </label>}
-          <div className="sm:col-span-2"><button className={button} disabled={busy}>Request workflow</button></div>
+          <div className="sm:col-span-2"><button className={button}
+            disabled={busy || kind === "commerce_purchase" && !snapshot?.commerce?.service?.qaPurchasesEnabled}>Request workflow</button></div>
         </form>
         <button type="button" disabled={busy} className="min-h-9 text-sm text-primary underline" onClick={() => {
           pending.current = null;
@@ -346,6 +360,7 @@ export function DemoDirector() {
             <Details title="Market and trading workflow records" value={snapshot.tasks} />
             <Details title="Index checkpoints" value={snapshot.checkpoints} />
             <Details title="Release gates" value={snapshot.releaseReadiness} />
+            <Details title="Concordium commerce, quotes and deliveries" value={snapshot.commerce} />
           </div>
         </> : <p className="text-sm text-muted-foreground">Waiting for runtime data.</p>}
       </section>

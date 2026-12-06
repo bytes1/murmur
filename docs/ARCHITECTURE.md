@@ -101,3 +101,8 @@ flowchart LR
 ## Part 12 presentation
 
 One browser activity subscription consumes the Hono SSE outbox with its persisted sequence watermark. Village navigation, market lists, the Tribunal, the Embassy and research views reuse that stream. Chain accounts determine oracle lifecycle and eligibility. [Live village](LIVE_VILLAGE.md)
+
+## Part 14 Concordium x402 agent commerce
+
+- **Separate blockchain service rail:** Concordium TestNet (`ccd:4221332d34e1694168c2a0c0b3fd0f27`, Protocol 10 sponsored `TransactionV1`) settles bounded x402 v2 research payments from Atlas (`SERVICE_PURCHASE`) to Sage (`SERVICE_PROVIDE`) via `@x402/concordium@2.33.0`, `@x402/core@2.33.0`, and an embedded fee-capped self-hosted facilitator (`apps/runtime/src/commerce/`). Solana contracts and `mUSDC` market liquidity remain untouched.
+- **Pipeline provenance & separate accounting:** When `AGENT_RESEARCH_MODE=paid`, Part 07 `createMarketWorkflow` consumes the verified delivered report via `commerce.consume` and links `MarketProposal.paidResearchRequestId` atomically. Neon persists `CommerceRequest` and `CommerceRequestNonce` separately from Solana treasury allocations (`TreasuryAllocation`), and `/services`, `/news-guild`, `/agents`, `/portfolio`, `/admin/demo`, and `/village` surface first-party Concordium commerce separately from Solana metrics. [Agent commerce](AGENT_COMMERCE.md) · [x402 integration](X402_INTEGRATION.md)

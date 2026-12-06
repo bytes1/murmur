@@ -457,3 +457,76 @@ All Part 13 `/api/admin/cycle/*` endpoints must stay protected by `ADMIN_API_SEC
 - Extend Part 08's canonical signed challenge and verification service in `apps/runtime/src/agents/challenges.ts`. Use owner-approved registry calls and CIS-8 external key binding in `packages/concordium`, and the existing HTTPS Agent Card hash and SSRF checks in Keeper. Treat token registration, key binding, card integrity and active Solana attestation as independent checks.
 - Public agent profiles use `/api/agents`, `/api/agents/:id`, and the Embassy deep links. Introduce explicitly scoped external identity metadata. Preserve built-in agent derivation and role constraints. Reuse market creation's capability, budget and treasury checks in `workflows/finance.ts`.
 - Preserve indexed trading attribution and assign external actors only from verified wallet bindings. Extend the existing bounded outbox event schema, keeping protected actions behind validated signatures, nonce and rate controls. Use stage-filtered public reads and never publish operator material.
+
+## 14. Part 14 Concordium x402 Agent Commerce & Service Economy
+
+### Verified SDK versions, protocol contracts & working commands
+
+- **Pinned x402 & Concordium packages (`apps/runtime/package.json`):**
+  - `@x402/concordium@2.33.0` (`ExactConcordiumScheme` client `./exact/client`, server `./exact/server`, facilitator `./exact/facilitator`, `toConcordiumFacilitatorSigner`, `CCD_ASSET_IDENTIFIER = "CCD"`, `CCD_DECIMALS = 6`, `USDR_TOKEN_ID = "USDR"`, `CONCORDIUM_TESTNET_CAIP2 = "ccd:4221332d34e1694168c2a0c0b3fd0f27"`)
+  - `@x402/core@2.33.0` (`./http` header codecs `encodePaymentRequiredHeader`, `decodePaymentRequiredHeader`, `encodePaymentSignatureHeader`, `decodePaymentSignatureHeader`, `encodePaymentResponseHeader`, `decodePaymentResponseHeader`; `./types`)
+  - `@concordium/web-sdk@12.1.0` (Protocol 10 `TransactionV1`, `Transaction.signableFromJSON`, `Transaction.finalize`, `Transaction.getAccountTransactionHash`, `Token.fromId`, `Token.balanceOf`, `Token.validateTransfer`, `convertEnergyToMicroCcd`, `parseWallet`, `buildAccountSigner`)
+  - Must be marked external in `apps/runtime/build.mjs`: `@concordium/web-sdk/transactions`, `@x402/core`, `@x402/concordium`.
+- **Live Concordium TestNet Facts (`scripts/verify-part14-live.ts`):**
+  - `grpc.testnet.concordium.com:20000` (TLS), genesis `4221332d34e1694168c2a0c0b3fd0f273809612cb13d000d5c2e00e85f50f796`, **`protocolVersion: 10`** (sponsored `TransactionV1` live), finalized height `51,764,793`.
+  - Live TestNet PLTs (`33` total) include **`USDR`** (`decimals: 6`, StablR USD, `paused: false`, `denyList: true`), `EURR` (`decimals: 6`), and `EUDemo` (`decimals: 6`); native **`CCD`** (`decimals: 6`) supported as explicit fallback.
+- **Working Commands (Windows CMD):**
+  - `pnpm.cmd exec vitest run tests/part14-agent-commerce.test.ts` (`6/6` PASS)
+  - `pnpm.cmd --filter @murmur/runtime exec tsx ../../scripts/verify-part14-live.ts` (read-only live TestNet + Neon + Hono probe)
+  - `pnpm.cmd --filter @murmur/runtime exec tsx ../../scripts/prepare-sage-card.ts --account <CONCORDIUM_BASE58> [--write]` (prepares `apps/web/public/agents/sage/v1/agent-card.json` without placeholder addresses)
+  - `pnpm.cmd test`, `pnpm.cmd typecheck`, `pnpm.cmd lint`, `pnpm.cmd --filter @murmur/runtime build`, clear `apps/web/.next` then `pnpm.cmd --filter @murmur/web build` (with loopback permitted), `pnpm.cmd check:bundle` (`35` chunks), `pnpm.cmd check:secrets`, `node scripts/check-release-secrets.mjs`, `pnpm.cmd check:lf`.
+- **Protocol Headers & Request Binding:**
+  - Uses x402 v2 headers `PAYMENT-REQUIRED` (HTTP `402`), `PAYMENT-SIGNATURE` (retry `POST`, `<= 12 KiB`), and `PAYMENT-RESPONSE` (HTTP `200` receipt). Never mixes legacy `X-PAYMENT` headers.
+  - Application request authentication header `Murmur-Service-Proof` (base64url JSON with 24-byte hex nonce, `issued`, `expires = issued + 45_000`, 64-byte hex Ed25519 signature over canonical tuple including `origin`, `endpoint`, `network`, `buyer`, `provider`, `serviceId`, `version`, `requestId`, `sourceEventId`, `bodySha256`, `paymentHeaderSha256`, `nonce`, `issued`, `expires`) enforced with single-use `CommerceRequestNonce` table (`409 SERVICE_PROOF_REPLAYED`).
+- **Nonce Management, Sponsorship & Recovery:**
+  - `chain.sign` requires `grpc.getNextAccountNonce(payer).allFinal === true` and verifies signed header nonce matches `next.nonce`.
+  - Transaction-scoped `pg_try_advisory_xact_lock` serializes reservations; at most `1` unresolved active payment per `payerAccount` or `sponsorAccount`.
+  - Self-hosted facilitator (`X402_FACILITATOR_URL` must stay empty) checks `TransactionV1`, all 9 `@x402/concordium` rules, worst-case energy-to-microCCD fee against `MAX_COMMERCE_SPONSOR_FEE_MICROCCD` and `MAX_DAILY_COMMERCE_SPONSOR_FEE_MICROCCD`, calls `beforeSubmit(hash, maxFee)` to persist `transactionHash` + `SETTLEMENT_PENDING` **before** `grpc.sendTransaction`, and reconciles finalized chain receipts via `getBlockItemStatus` + `getBlockInfo`.
+  - `murmur.commerce.recover` runs every minute via `pg-boss`; permanently un-included transactions transition safely to `EXPIRED` only after `lastFinalizedBlock.blockSlotTime > transactionExpiresAt + 30s` and `getBlockItemStatus` is absent, releasing account locks without risking double-spend.
+  - `PAYMENT_FINALIZED` / `PAID_AWAITING_DELIVERY` and lost HTTP 200 responses recover delivery via `finishDelivery` or authenticated re-request to `POST /api/services/sage/research` without charging again.
+- **Database Schema (`20261207130000_agent_commerce`, pending dev Neon branch confirmation):**
+  - `CommerceRequest` (distinct-accounts CHECK, `stage = 'qa'`, `network = 'ccd:4221332d34e1694168c2a0c0b3fd0f27'`, `scheme = 'exact'`, unique `(buyerAgentId, serviceId, serviceVersion, sourceEventId)`, unique `signedPaymentHash`, `transactionHash`, `reportHash`), `CommerceRequestNonce`, and `MarketProposal.paidResearchRequestId`.
+- **SSE Events & Frontend Integration:**
+  - Public outbox allowlists `serviceRequestId`, `serviceId`, `buyerAgentId`, `serviceProviderId`, `concordiumTxHash`, `asset`, `amountAtomic`, `decimals`, `reportHash` (never `signedPayment` or wallet exports).
+  - Events: `commerce.{service_requested,payment_required,payment_approved,payment_signed,payment_verifying,payment_pending,payment_finalized,payment_failed,payment_rejected,service_delivered,service_delivery_failed,report_consumed,reconciliation_required}`.
+  - Village router sends Atlas to `news-guild` for active commerce and back to `town-hall` on `commerce.report_consumed`; unconfirmed `commerce.payment_finalized` (without valid 64-hex `concordiumTxHash`) is never animated or marked `confirmed`.
+  - UI routes/panels: `/services`, `/services/[id]`, `SiteHeader` Services nav link, `/news-guild`, `/agents#agent-atlas`, `/agents#agent-sage`, `/portfolio` (separate Concordium service treasury), `/tour`, and Demo Director `/admin/demo` (`commerce` scenario + `commerce_purchase` action).
+
+### Technical issues (Part 14)
+
+| Field | Strict pnpm root test resolution for `@x402/*` | Submitted tx expiry deadlock in reconciliation | Unapplied Neon migrations & missing TestNet accounts |
+|---|---|---|---|
+| Issue | Importing `@concordium/web-sdk` / `@x402/*` directly from root `tests/part14-agent-commerce.test.ts` failed under pnpm isolation | If a submitted Concordium tx never reached a block before `expiry`, `getBlockItemStatus` returned `null` forever, keeping `payerAccount` / `sponsorAccount` locked in `RECONCILIATION_REQUIRED` | Live Concordium TestNet payment and Neon ledger queries require operator TestNet accounts, wallet exports, Sage CIS-8004 registration, and `prisma migrate deploy` |
+| Discovered in | Part 14 | Part 14 code audit | Part 14 live probe |
+| Affected component | `tests/part14-agent-commerce.test.ts`, `apps/runtime/src/commerce/` | `apps/runtime/src/commerce/{concordium.ts,service.ts}` | Live Concordium x402 settlement & `/api/treasury/commerce` |
+| Failed command or approach | Direct `@concordium/web-sdk` import in root `tests/*.test.ts` | Returning bare `null` from `chain.receipt(...)` without checking finalized chain time vs `transactionExpiresAt` | Running live TestNet payment without configured accounts or applied `20261207130000_agent_commerce` |
+| Observed error | `Cannot find package '@concordium/web-sdk' imported from tests/part14-agent-commerce.test.ts` | Account lock would remain stuck on un-included expired submission | `liveTestnetPaymentReady: false`, `treasuryStatus: 503 COMMERCE_LEDGER_UNAVAILABLE`, `20261207130000_agent_commerce` pending |
+| Root cause | `@x402/concordium`, `@x402/core`, and `@concordium/web-sdk` are workspace deps of `apps/runtime`, not root `package.json` | Concordium nodes drop un-included transactions (`code 5 NOT_FOUND`) after expiry | Operator has not provisioned the 3 distinct TestNet accounts, HTTPS Sage card, or confirmed dev Neon branch migration |
+| Working command or solution | Added clean server barrel `apps/runtime/src/commerce/index.ts` re-exporting runtime commerce helpers/types for tests | Updated `chain.receipt` to check `lastFinalizedBlock.blockSlotTime > transactionExpiresAt + 30_000` when absent and return `{ status: "expired" }`, transitioning safely to `EXPIRED`; guarded read APIs for `P2021` (`503`) | Kept `ENABLE_AGENT_SERVICE_PAYMENTS=false` and `AGENT_RESEARCH_MODE=internal`; verified live TestNet Protocol 10 + `USDR`/`CCD` via `scripts/verify-part14-live.ts` and full protocol/recovery via `tests/part14-agent-commerce.test.ts` |
+| Verification status | **PASS** (`119/119` Vitest tests) | **PASS** (covered in `tests/part14-agent-commerce.test.ts`) | Read-only live probe **PASS**; live TestNet payment **BLOCKED** |
+| Relevant files | `apps/runtime/src/commerce/index.ts`, `tests/part14-agent-commerce.test.ts` | `apps/runtime/src/commerce/{concordium.ts,service.ts,read-api.ts}` | `packages/database/prisma/migrations/20261207130000_agent_commerce/migration.sql`, `scripts/verify-part14-live.ts`, `scripts/prepare-sage-card.ts` |
+| Required follow-up | None | None | Create 3 TestNet accounts, fund `USDR`/`CCD`, deploy Sage v1 card & register CIS-8004, apply dev Neon migrations, run one QA Demo Director `commerce_purchase` |
+| Target implementation part | Part 14 (resolved) | Part 14 (resolved) | Part 14 live QA / Part 15 submission |
+
+### Mandatory handoff for Part 15 (External Agent Integration & Concordium Submission)
+
+Part 15 can expose Murmur's verified paid service to independently deployed external agents without giving any external agent access to Murmur's internal seeds or wallet exports:
+
+1. **Public service discovery & catalog:**
+   - `GET /api/services`, `GET /api/services/sage-research`, `GET /api/agents/sage/services`, `GET /api/commerce/health`.
+   - Returns `id: "sage-research"`, `version: "1"`, `endpoint: "/api/services/sage/research"`, `method: "POST"`, `paymentNetwork: "ccd:4221332d34e1694168c2a0c0b3fd0f27"`, `paymentScheme: "exact"`, `paymentAsset` (`USDR` or `CCD`), `priceAtomic`, `recipientAccount`, `providerRegistryToken`, `capabilities: ["SERVICE_PROVIDE"]`, `inputSchemaVersion: "1"`, `outputSchemaVersion: "1"`.
+2. **Sage service Agent Card schema (`murmur.service-card.v1`):**
+   - Path: `<NEXT_PUBLIC_APP_URL>/agents/sage/v1/agent-card.json` generated via `scripts/prepare-sage-card.ts`.
+   - Fields: `{ schema: "murmur.service-card.v1", agentId: "sage", network, receivingAccount, service: "sage-research", version: "1", capability: "SERVICE_PROVIDE", endpoint: "/api/services/sage/research" }`. Zero Solana wallet fields.
+3. **x402 v2 protocol & CORS headers:**
+   - Protocol version `2`, `exact` scheme on `ccd:4221332d34e1694168c2a0c0b3fd0f27`, `USDR` (`decimals: 6`) or `CCD` (`decimals: 6`).
+   - Runtime CORS already allows `PAYMENT-SIGNATURE` and `Murmur-Service-Proof` and exposes `PAYMENT-REQUIRED` and `PAYMENT-RESPONSE`.
+4. **External consumer authentication & identity binding (to generalize in Part 15):**
+   - Part 14 currently pins `buyerAgentId = "atlas"` and verifies `Murmur-Service-Proof` against Atlas's derived Ed25519 key + `keeper.config.owner === ATLAS_CONCORDIUM_PAYMENT_ACCOUNT`.
+   - In Part 15, generalize `identity.verify` and `POST /api/services/sage/research` to accept an external consumer's registered Concordium CIS-8004 token + CIS-8 external Ed25519 key (reusing Part 08 `packages/concordium` + `apps/runtime/src/agents/challenges.ts` + `CommerceRequestNonce`), verify the external payer Concordium account matches the registered CIS-8004 token owner, and separate `attribution: "external"` vs `"first_party"` in `CommerceRequest`, `read-api.ts`, Embassy profiles, and Treasury analytics.
+5. **Idempotency, settlement verification & delivery recovery:**
+   - Deterministic request ID `sha256([buyerAgentId, serviceId, serviceVersion, sourceEventId])`; unique DB constraints on `(buyerAgentId, serviceId, serviceVersion, sourceEventId)`, `signedPaymentHash`, `transactionHash`, `reportHash`.
+   - Public sanitized reads: `GET /api/commerce/payments`, `GET /api/commerce/payments/:id`, `GET /api/commerce/requests/:id`, `GET /api/agents/:id/commerce`, `GET /api/treasury/commerce`. Never expose private `signedPayment` or unpublished `reportJson` on public reads; paid report retrieval remains gated on authenticated `POST /api/services/sage/research` (`PAYMENT-RESPONSE` + canonical `reportHash`) and rate-limited (`30 req/min`).
+6. **Public vs protected boundary & Concordium submission pack:**
+   - Keep `POST /api/admin/demo/*` protected (`ADMIN_API_SECRET`, exact `Origin`, QA-only); never expose server-side Atlas/sponsor signing endpoints publicly.
+   - Populate `docs/submission/concordium/PAYMENT_PROOFS.md` with finalized TestNet hashes once operator TestNet accounts are funded, and keep Solana and Concordium hackathon submissions cleanly separated with honest dual-submission disclosure.

@@ -60,6 +60,15 @@ Evaluated live by `evaluateReleaseReadiness` (`apps/runtime/src/oracle/release-r
 4. **Deploy Vercel (`apps/web`) & Railway (`@murmur/runtime`) and complete Part 08 Concordium Registration:** Follow [AGENT_REGISTRATION.md](AGENT_REGISTRATION.md) to deploy public HTTPS v1 cards, register all 7 execution agents on Concordium CIS-8004/CIS-8, and issue live Solana `AgentAttestation` PDAs.
 5. **Provision archival OrbitFlare Devnet history & apply `20261207000000_trade_index` on verified dev Neon branch.**
 6. **Run bounded live Devnet QA unchallenged + challenged lifecycles**, confirm all explorer links and balances, then explicitly flip `NEXT_PUBLIC_APP_STAGE=public` on both services (and `ENABLE_AUTONOMOUS_EXECUTION=true` only after operator approval).
+
+---
+
+## 4. Part 14 Concordium x402 Agent Commerce Gate (Separate Opt-In Policy)
+
+- **Current Switch State:** `AGENT_RESEARCH_MODE=internal`, `ENABLE_AGENT_SERVICE_PAYMENTS=false` (strictly separate from `ENABLE_AUTONOMOUS_EXECUTION=false` and Solana trading gates).
+- **Read-Only Infrastructure:** **PASS** (`scripts/verify-part14-live.ts` confirmed Concordium TestNet Protocol 10 height `51,764,793`, live `USDR` & `CCD` 6-decimal assets, `@x402/concordium@2.33.0` v2 codec, and Hono read routes).
+- **Live Concordium TestNet Payment Execution:** **BLOCKED** pending three distinct funded TestNet accounts (`ATLAS_CONCORDIUM_PAYMENT_ACCOUNT`, `SAGE_CONCORDIUM_RECEIVING_ACCOUNT`, `X402_SPONSOR_ACCOUNT`), server-only wallet export JSONs, deployed HTTPS Sage v1 service card + CIS-8004 registration (`<12802,0>`), Part 08 Atlas registration, and applying migration `20261207130000_agent_commerce` on a confirmed dev Neon branch.
+- **Safety Guarantee:** Disabling new service purchases (`ENABLE_AGENT_SERVICE_PAYMENTS=false`) never interferes with reconciling already-submitted payments, delivering already-paid reports, or existing Solana governance, bond recovery, and winning share redemptions. See [PAYMENT_PROOFS.md](submission/concordium/PAYMENT_PROOFS.md).
 ## Part 12 presentation checks
 
 Part 12 adds public presentation for the existing QA stage. It does not enable autonomous execution or satisfy the live market, attestation, escrow, settlement, or redemption release gates. Read-only replay and isolated browser fixture tests can exercise the UI while those gates are pending. [Live village](LIVE_VILLAGE.md)

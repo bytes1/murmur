@@ -254,3 +254,11 @@ See [oracle contract runbook](ORACLE_CONTRACT.md) and [Part 11 handoff](HANDOFF.
 ## Part 12 public runtime and replay
 
 `pnpm exec tsx scripts/verify-part12-live.ts` used live Neon reads and two in-process Hono streams. The QA snapshot contained twelve citizen records, zero verified agents, one public event, zero governed cases, zero source reports and no initialized treasury. The first stream replayed cursor `1`; the second resumed at cursor `1` and returned no duplicate during catch-up. The test left autonomous execution disabled and did not write to Neon or send a Solana transaction. A funded governed devnet market and verified agents are still required for a complete live walkthrough. [Live village runbook](LIVE_VILLAGE.md)
+
+## Part 14 Concordium x402 v2 agent commerce
+
+- **PASS live read-only Concordium TestNet & x402 probe (`scripts/verify-part14-live.ts`):**
+  - Connected over TLS to `grpc.testnet.concordium.com:20000`, verified exact TestNet genesis `4221332d34e1694168c2a0c0b3fd0f273809612cb13d000d5c2e00e85f50f796`, **`protocolVersion: 10`** (Protocol 10 sponsored transactions live), and finalized height `51,764,793`.
+  - Verified **`USDR`** PLT (`decimals: 6`, StablR USD) live among 33 TestNet PLTs, plus native **`CCD`** (`decimals: 6`).
+  - Verified `@x402/concordium@2.33.0` + `@x402/core@2.33.0` v2 header codec (`PAYMENT-REQUIRED`, `exact`, `feePayer`) and in-process Hono routes (`/api/services`, `/api/commerce/health`, `/api/agents/sage/services` returned `200`; `/api/treasury/commerce` degraded cleanly with `503 COMMERCE_LEDGER_UNAVAILABLE` while migration `20261207130000_agent_commerce` awaits dev Neon branch confirmation).
+- **BLOCKED live Concordium TestNet payment execution:** Requires three distinct funded TestNet accounts (`ATLAS_CONCORDIUM_PAYMENT_ACCOUNT`, `SAGE_CONCORDIUM_RECEIVING_ACCOUNT`, `X402_SPONSOR_ACCOUNT`), wallet export JSONs, deployed HTTPS Sage service card + CIS-8004 registration, Part 08 Atlas registration, and `prisma migrate deploy`. Zero live TestNet payment transactions have been sent. See [AGENT_COMMERCE.md](AGENT_COMMERCE.md), [X402_INTEGRATION.md](X402_INTEGRATION.md), and [PAYMENT_PROOFS.md](submission/concordium/PAYMENT_PROOFS.md).

@@ -105,9 +105,13 @@ describe("Browser/server import boundary & workspace hygiene (section 2.1)", () 
           /from\s+["'](?:node:)?(?:fs|fs\/promises|crypto|child_process|net|tls|dgram)["']/,
       },
       {
+        label: "@x402/* import in browser code",
+        pattern: /from\s+["']@x402\/(?:concordium|core)/,
+      },
+      {
         label: "Server-only secret env reference",
         pattern:
-          /\b(?:ORBITFLARE_RPC_URL|AGENT_MASTER_SEED|TREASURY_PRIVATE_KEY|ATTESTER_PRIVATE_KEY|SETTLEMENT_PRIVATE_KEY|ADMIN_API_SECRET|DATABASE_URL|DATABASE_URL_UNPOOLED)\b/,
+          /\b(?:ORBITFLARE_RPC_URL|AGENT_MASTER_SEED|TREASURY_PRIVATE_KEY|ATTESTER_PRIVATE_KEY|SETTLEMENT_PRIVATE_KEY|ADMIN_API_SECRET|ATLAS_CONCORDIUM_WALLET_EXPORT_JSON|X402_SPONSOR_WALLET_EXPORT_JSON|DATABASE_URL|DATABASE_URL_UNPOOLED)\b/,
       },
     ];
 
@@ -159,7 +163,16 @@ describe("Browser/server import boundary & workspace hygiene (section 2.1)", () 
     for (const cardPath of cards) {
       const raw = readFileSync(cardPath, "utf8");
       expect(raw).not.toMatch(/PLACEHOLDER|REPLACE_ME|TODO/i);
-      const parsed = AgentCardV1Schema.parse(JSON.parse(raw));
+      const json = JSON.parse(raw) as { schema?: string; agentId?: string; receivingAccount?: string; network?: string; service?: string; version?: string; capability?: string; endpoint?: string; solana?: unknown };
+      if (json.schema === "murmur.service-card.v1") {
+        expect(json.agentId).toBe("sage");
+        expect(json.solana).toBeUndefined();
+        expect(json.receivingAccount).toMatch(/^[1-9A-HJ-NP-Za-km-z]{45,60}$/);
+        expect(json.network).toBe("ccd:4221332d34e1694168c2a0c0b3fd0f27");
+        expect(json.capability).toBe("SERVICE_PROVIDE");
+        continue;
+      }
+      const parsed = AgentCardV1Schema.parse(json);
       const sha = await hashAgentCardBytes(raw);
       const entry = byId.get(parsed.agentId);
       expect(entry).toBeDefined();

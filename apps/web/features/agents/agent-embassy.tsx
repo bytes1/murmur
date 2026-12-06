@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { ActivityHistory } from "@/features/activity/history";
+import { CommercePanel } from "@/features/commerce/CommercePanel";
 import { listenToActivity } from "@/features/activity/stream";
 import { useMarketEvents } from "@/features/trading/market-data";
 import {
@@ -756,6 +757,7 @@ export function AgentEmbassy() {
                       </div>
                       {(agent.id === "bull" || agent.id === "bear") && <TraderPerformance agentId={agent.id} wallet={wallet} />}
                       <AgentActivity id={agent.id} />
+                      {agent.id === "atlas" && <CommercePanel view="atlas" />}
                     </CardContent>
                   </Card>
                 );
@@ -814,6 +816,7 @@ export function AgentEmbassy() {
                   <CardContent className="space-y-2 text-xs text-muted-foreground">
                     <p>{service.responsibility ?? visual?.responsibility}</p>
                     <AgentActivity id={service.id} />
+                    {service.id === "sage" && <CommercePanel view="sage" />}
                     <div className="rounded border border-border/60 bg-background/50 px-2.5 py-1.5 font-mono text-[10px]">
                       No Solana signing key · Zero on-chain capability bits ·
                       Enforced in deterministic server code

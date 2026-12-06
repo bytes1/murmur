@@ -10,7 +10,7 @@ const runGit = (args, input) => {
   return result.stdout;
 };
 
-const privateSettings = /^(?:ORBITFLARE_(?:RPC|WS)_URL|DATABASE_URL(?:_UNPOOLED)?|AGENT_MASTER_SEED|ADMIN_API_SECRET|[A-Z_]+_PRIVATE_KEY|[A-Z_]+_API_KEY)$/;
+const privateSettings = /^(?:ORBITFLARE_(?:RPC|WS)_URL|DATABASE_URL(?:_UNPOOLED)?|AGENT_MASTER_SEED|ADMIN_API_SECRET|[A-Z_]+_WALLET_EXPORT_JSON|[A-Z_]+_PRIVATE_KEY|[A-Z_]+_API_KEY)$/;
 const values = new Set();
 function add(name, raw) {
   if (!privateSettings.test(name) || !raw) return;

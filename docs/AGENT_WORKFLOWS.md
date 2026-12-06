@@ -54,3 +54,8 @@ Use the committed rules and `/api/markets/<id>/oracle` for authoritative deadlin
 ## Part 12 observation
 
 Use `/api/activity` for persisted workflow phases, `/api/events` for replay and `/api/research/reports` for stage-scoped source and published market context. User interfaces treat prepared actions as workflow activity and verified receipts as confirmed activity. [Live village](LIVE_VILLAGE.md)
+
+## Part 14 paid research workflow (`AGENT_RESEARCH_MODE=paid`)
+
+- **Durable queues (`MURMUR_QUEUES`):** `murmur.commerce.payment` executes durable x402 payment, verification, settlement, reconciliation, and delivery transitions (`REQUESTED -> PREPARING -> PAYMENT_REQUIRED -> BUDGET_RESERVED -> PAYMENT_SIGNED -> PAYMENT_VERIFYING -> SETTLEMENT_PENDING -> PAYMENT_FINALIZED -> SERVICE_DELIVERED -> SERVICE_CONSUMED`); `murmur.commerce.recover` sweeps pending, stalled, `RECONCILIATION_REQUIRED`, and `PAID_AWAITING_DELIVERY` requests every minute and cleans expired `CommerceRequestNonce` rows.
+- **Part 07 integration:** When `AGENT_RESEARCH_MODE=paid`, `createMarketWorkflow`'s `RESEARCHING` step delegates to `commerce.consume(sourceEventId)` (blocking with `PAID_RESEARCH_AWAITING_DELIVERY` instead of silently falling back to free research), validates report hash & freshness (`<= 30m`), stores `MarketProposal.paidResearchRequestId`, atomically marks `CommerceRequest` `SERVICE_CONSUMED`, and emits `commerce.report_consumed`. Default mode remains `AGENT_RESEARCH_MODE=internal` with `ENABLE_AGENT_SERVICE_PAYMENTS=false`. [Agent commerce](AGENT_COMMERCE.md)

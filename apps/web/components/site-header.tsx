@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Compass, Layers, Newspaper, Scale, ShieldCheck, Wallet } from "lucide-react";
+import { Briefcase, Compass, Layers, Newspaper, Scale, ShieldCheck, Wallet } from "lucide-react";
 import type { AppStage } from "@murmur/core";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,7 @@ const NAV_LINKS = [
   { href: "/markets/crypto", label: "Markets", icon: Layers },
   { href: "/oracle", label: "Oracle Tribunal", icon: Scale },
   { href: "/agents", label: "Agent Embassy", icon: ShieldCheck },
+  { href: "/services", label: "Services", icon: Briefcase },
   { href: "/news-guild", label: "News Guild", icon: Newspaper },
   { href: "/portfolio", label: "Treasury", icon: Wallet },
 ] as const;
@@ -47,7 +48,8 @@ export function SiteHeader({ appStage }: { appStage: AppStage }) {
             {NAV_LINKS.map(({ href, label, icon: Icon }) => {
               const active =
                 pathname === href ||
-                (href === "/markets/crypto" && pathname.startsWith("/markets"));
+                (href === "/markets/crypto" && pathname.startsWith("/markets")) ||
+                (href === "/services" && pathname.startsWith("/services"));
               return (
                 <Link
                   key={href}
@@ -89,7 +91,8 @@ export function SiteHeader({ appStage }: { appStage: AppStage }) {
         {NAV_LINKS.map(({ href, label }) => {
           const active =
             pathname === href ||
-            (href === "/markets/crypto" && pathname.startsWith("/markets"));
+            (href === "/markets/crypto" && pathname.startsWith("/markets")) ||
+            (href === "/services" && pathname.startsWith("/services"));
           return (
             <Link
               key={href}

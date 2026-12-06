@@ -48,3 +48,9 @@ From Windows CMD run `pnpm exec tsx scripts/verify-part12-live.ts` for a read-on
 | News Guild and treasury | Fixture source report and portfolio navigation passed | Portfolio passed at mobile widths | Live reports returned zero and the protocol treasury is uninitialized. |
 
 Ten animation-frame intervals sampled in the desktop software-rendered Chrome fixture produced a 16.7 ms median. That sample reflects one test environment. Further mobile device and assistive-technology testing remains open.
+
+## Part 14 live commerce synchronization
+
+- **Outbox & SSE allowlist:** `packages/database/src/outbox.ts` allowlists `serviceRequestId`, `serviceId`, `buyerAgentId`, `serviceProviderId`, `concordiumTxHash`, `asset`, `amountAtomic`, `decimals`, and `reportHash` for `commerce.*` events (`service_requested`, `payment_required`, `payment_approved`, `payment_signed`, `payment_verifying`, `payment_pending`, `payment_finalized`, `payment_failed`, `payment_rejected`, `service_delivered`, `service_delivery_failed`, `report_consumed`, `reconciliation_required`). Raw signed payments and private credentials never enter the stream.
+- **Village citizen routing:** Active `commerce.*` events route Atlas to `news-guild` alongside Sage; `commerce.report_consumed` routes Atlas back to `town-hall` to begin proposal generation. `commerce.payment_finalized` requires a valid 64-hex `concordiumTxHash` (`status === "confirmed"`) before dispatching a confirmed notice or animation; unconfirmed payment events are suppressed from finalized visuals.
+- **Live commerce surfaces:** `/services` displays the service catalog and dedicated `commerce.` activity stream; `/news-guild`, `/agents`, and `/portfolio` automatically refresh via `useMarketEvents()` when `commerce.*` events arrive. [Agent commerce](AGENT_COMMERCE.md)

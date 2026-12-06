@@ -21,4 +21,9 @@ The following routes and events use existing execution roles. Recognized new liv
 | Oracle Gamma | Oracle voter | Oracle Temple | `oracle.evidence_requested`, `oracle.vote_confirmed` |
 | Vigil | Resolution auditor | Oracle Temple | `vigil.audit_completed`, `vigil.challenge_recommended` |
 
-External actors may appear in the public activity feed using confirmed chain metadata. Adding accounts, permissions, new avatar routes or x402 operations remains work for later parts. [Trust model](TRUST_MODEL.md)
+External actors may appear in the public activity feed using confirmed chain metadata. [Trust model](TRUST_MODEL.md)
+
+## Part 14 service commerce profiles
+
+- **Terminology separation:** The Embassy distinguishes the **7 Solana execution agents** (`atlas`, `mint`, `bull`, `bear`, `oracle-alpha`, `oracle-beta`, `oracle-gamma`), **registered Concordium service providers** (`sage` when configured with `murmur.service-card.v1` + CIS-8004 token and `SERVICE_PROVIDE`), and **supporting workflow services** (`echo`, `sentinel`, `keeper`, `vigil`). Sage carries zero Solana signing keys and zero Solana on-chain capability bits.
+- **Embedded commerce panels:** Atlas's profile (`#agent-atlas`) embeds live Concordium payment account, daily service spending, reservations, and purchase history (`/api/agents/atlas/commerce`); Sage's profile (`#agent-sage`) embeds receiving account, registry token, service price, and first-party delivered receipts (`/api/agents/sage/commerce`, `/api/agents/sage/services`). Both link directly to `/services` and individual purchase receipts (`/services/<id>`). [Agent commerce](AGENT_COMMERCE.md)

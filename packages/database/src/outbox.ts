@@ -17,6 +17,7 @@ const PUBLIC_EVENT_FIELDS = new Set([
   "status", "reason", "category", "providerId", "sourceEventId", "proposalId", "workflowId", "decisionId", "marketId", "title",
   "outcome", "evidenceHash", "rulesHash", "direction", "actorClass", "yesPriceBps", "slot", "occurredAtUtc", "stage",
   "challengeDeadline", "appealDeadline", "wallet", "beneficiary", "amountMicro", "instructionIndex", "innerInstructionIndex",
+  "serviceRequestId", "serviceId", "buyerAgentId", "serviceProviderId", "concordiumTxHash", "asset", "amountAtomic", "decimals", "reportHash",
 ]);
 
 function publicReadPayload(input: Record<string, unknown>) {

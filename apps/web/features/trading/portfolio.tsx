@@ -12,6 +12,7 @@ import { TransactionStatus, units } from "./trade-panel";
 import { WalletControl } from "./wallet-control";
 import { useWallet, useWalletFunds } from "./wallet-provider";
 import { ActivityHistory } from "@/features/activity/history";
+import { CommercePanel } from "@/features/commerce/CommercePanel";
 
 function signedAmount(raw: string) {
   const value = BigInt(raw);
@@ -67,6 +68,7 @@ export function Portfolio() {
           : <p className="text-muted-foreground">{treasury.loading ? "Checking treasury configuration…" : treasury.error ? "Treasury balances unavailable." : "Protocol treasury is awaiting configuration."}</p>}
         {treasuryOpen && <ActivityHistory agentId="mint" title="Treasury operations" />}
       </details>
+      <CommercePanel view="treasury" />
       {address ? <>
         <section className="grid gap-px overflow-hidden rounded-md border bg-border sm:grid-cols-3">
           <div className="bg-trading-surface p-3.5"><p className="text-xs text-muted-foreground">Available SOL</p>

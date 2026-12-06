@@ -9,6 +9,8 @@ import { publicMarketWhere } from "../api/human-trading";
 import type { OracleRuntimeService } from "../oracle";
 import { MURMUR_QUEUES as queues, type MurmurDurableScheduler } from "../scheduler/boss";
 import { createTradingWorkflow } from "../trading/workflow";
+import { sourceEventIdSchema } from "../commerce/identity";
+import { CommerceError } from "../commerce/config";
 
 const targetId = z.string().regex(/^[a-zA-Z0-9_-]{1,88}$/);
 const agentId = targetId.refine((id) => EXECUTION_AGENTS.some((agent) => agent.id === id));
@@ -26,8 +28,9 @@ const action = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("process_market"), marketId: targetId }).strict(),
   z.object({ kind: z.literal("reconcile_market"), marketId: targetId }).strict(),
   z.object({ kind: z.literal("index_market"), marketId: targetId }).strict(),
+  z.object({ kind: z.literal("commerce_purchase"), sourceEventId: sourceEventIdSchema }).strict(),
 ]);
-const scenarioKind = z.enum(["market", "traders", "human", "oracle", "challenge", "identity"]);
+const scenarioKind = z.enum(["market", "traders", "human", "oracle", "challenge", "identity", "commerce"]);
 type ScenarioKind = z.infer<typeof scenarioKind>;
 const scenarioActions: Record<ScenarioKind, readonly z.infer<typeof action>["kind"][]> = {
   market: ["discover", "resume_market"],
@@ -36,6 +39,7 @@ const scenarioActions: Record<ScenarioKind, readonly z.infer<typeof action>["kin
   oracle: ["oracle_discover", "oracle_vote", "process_market", "reconcile_market"],
   challenge: ["reconcile_market", "process_market"],
   identity: ["verify_agent", "refresh_attestation"],
+  commerce: ["commerce_purchase"],
 };
 export const demoScenarioRequest = z.object({ requestId: z.string().uuid(), kind: scenarioKind,
   marketId: targetId.optional() }).strict();
@@ -58,6 +62,8 @@ export function createDemoController(deps: Parameters<typeof createTradingWorkfl
   oracle: OracleRuntimeService;
   scheduler: MurmurDurableScheduler;
   keeper: Keeper;
+  commerce?: { authorize(sourceEventId: string): Promise<{ requestId: string; status: string; jobId: string | null }>;
+    status(): Promise<object> };
 }) {
   const { runtime, db, scheduler, boot, keeper, workflow, oracle } = deps;
   const store = db.prisma.agentTask;
@@ -93,6 +99,16 @@ export function createDemoController(deps: Parameters<typeof createTradingWorkfl
     });
 
     switch (command.kind) {
+      case "commerce_purchase": {
+        if (!deps.commerce) throw new WorkflowUnavailable("COMMERCE_DISABLED");
+        try {
+          const receipt = await deps.commerce.authorize(command.sourceEventId);
+          return { state: "DISPATCHED" as const, result: { workflow: queues.COMMERCE_PAYMENT, ...receipt } };
+        } catch (error) {
+          if (error instanceof CommerceError) throw new WorkflowUnavailable(error.code);
+          throw error;
+        }
+      }
       case "discover":
         if (!workflow.enabled) throw new WorkflowUnavailable("DISCOVERY_DISABLED");
         return queued(queues.ECHO_DISCOVER,
@@ -324,6 +340,7 @@ export function createDemoController(deps: Parameters<typeof createTradingWorkfl
         })),
       ]);
       return { stage: runtime.appStage, autonomousExecution: runtime.autonomousExecutionEnabled, boot: boot.mode,
+        commerce: deps.commerce ? await collect(deps.commerce.status()) : null,
         infrastructure: { pooled, direct, queue: schedulerStatus, solana: chain, aiProviderConfigured: Boolean(workflow.aiKey),
           historicalPythConfigured: Boolean(workflow.pythKey) },
         blockchain: { murmurProgram: MURMUR_PROGRAM_ID, predict: PREDICT_DEVNET_CONFIG.programId,

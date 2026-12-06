@@ -6,7 +6,7 @@ import { ActivityLinks } from "./history";
 import { listenToActivity } from "./stream";
 
 const noticeTypes = new Set(["market.funded_published", "agent.trade_confirmed", "oracle.quorum_reached", "oracle.challenge_detected",
-  "oracle.challenge_reviewed", "oracle.market_settled", "AGENT_REVOKED"]);
+  "oracle.challenge_reviewed", "oracle.market_settled", "commerce.payment_finalized", "AGENT_REVOKED"]);
 export function ActivityNotice() {
   const [notice, setNotice] = useState<Activity | null>(null);
   useEffect(() => {

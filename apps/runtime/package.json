@@ -21,6 +21,8 @@
     "@murmur/market-engine": "workspace:*",
     "@murmur/oracle": "workspace:*",
     "@murmur/solana": "workspace:*",
+    "@x402/concordium": "2.33.0",
+    "@x402/core": "2.33.0",
     "ai": "6.0.90",
     "hono": "4.13.23",
     "pg": "8.23.1",

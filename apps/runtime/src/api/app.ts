@@ -55,6 +55,7 @@ export function createRuntimeApp(params: {
   tradingConfig?: TradingConfig;
   oracleService?: OracleRuntimeService;
   demoRoutes?: ReturnType<typeof import("../demo/routes").createDemoRoutes>;
+  commerceRoutes?: readonly Hono[];
 }): Hono {
   const { config, db, probes, keeper } = params;
   const challenges =
@@ -87,12 +88,14 @@ export function createRuntimeApp(params: {
         return origin === config.allowedOrigin ? origin : "";
       },
       allowMethods: ["GET", "POST", "OPTIONS"],
-      allowHeaders: ["Content-Type", "Last-Event-ID", "Authorization"],
+      allowHeaders: ["Content-Type", "Last-Event-ID", "Authorization", "PAYMENT-SIGNATURE", "Murmur-Service-Proof"],
+      exposeHeaders: ["PAYMENT-REQUIRED", "PAYMENT-RESPONSE"],
       maxAge: 600,
     }),
   );
   app.onError((_error, c) => c.json({ error: "RUNTIME_REQUEST_FAILED" }, 500));
   if (params.demoRoutes) app.route("/api/admin/demo", params.demoRoutes);
+  for (const route of params.commerceRoutes ?? []) app.route("/", route);
   app.route("/api/analytics", createTradingAnalyticsApp(db, config, serverRpc, params.tradingConfig));
 
   app.get("/health", async (c) => {

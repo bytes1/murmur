@@ -101,6 +101,7 @@ model SourceEvent {
   createdAt        DateTime         @default(now()) @db.Timestamptz(6)
 
   proposals        MarketProposal[]
+  commerceRequests CommerceRequest[]
 
   @@unique([providerId, externalEventId])
   @@index([category, observationAtUtc])
@@ -134,8 +135,64 @@ model MarketProposal {
   sourceEvent           SourceEvent? @relation(fields: [sourceEventId], references: [id], onDelete: SetNull)
   proposerAgent         Agent        @relation(fields: [proposerAgentId], references: [id], onDelete: Restrict)
   market                Market?
+  paidResearchRequestId String? @unique
+  paidResearchRequest   CommerceRequest? @relation(fields: [paidResearchRequestId], references: [id], onDelete: Restrict)
 
   @@index([status, createdAt])
+}
+
+model CommerceRequest {
+  id                    String   @id
+  sourceEventId         String
+  serviceId             String
+  serviceVersion        String
+  buyerAgentId          String
+  providerAgentId       String
+  stage                 String
+  requestHash           String
+  eventHash             String
+  network               String
+  scheme                String
+  asset                 String
+  decimals              Int
+  amountAtomic          BigInt
+  payerAccount          String
+  recipientAccount      String
+  sponsorAccount        String
+  status                String   @default("REQUESTED")
+  fundingAuthorizedUntil DateTime? @db.Timestamptz(6)
+  quoteExpiresAt        DateTime? @db.Timestamptz(6)
+  reservedAt            DateTime? @db.Timestamptz(6)
+  signedPayment         Json?
+  signedPaymentHash     String? @unique
+  transactionHash       String? @unique
+  transactionExpiresAt  DateTime? @db.Timestamptz(6)
+  senderNonce           String?
+  finalizedAt           DateTime? @db.Timestamptz(6)
+  sponsorFeeAtomic      BigInt?
+  reportJson            Json?
+  reportHash            String? @unique
+  deliveredAt           DateTime? @db.Timestamptz(6)
+  attempts              Int @default(0)
+  nextAttemptAt         DateTime? @db.Timestamptz(6)
+  reason                String?
+  createdAt             DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime @updatedAt @db.Timestamptz(6)
+
+  sourceEvent SourceEvent @relation(fields: [sourceEventId], references: [id], onDelete: Restrict)
+  proposal MarketProposal?
+
+  @@unique([buyerAgentId, serviceId, serviceVersion, sourceEventId], map: "CommerceRequest_event_purchase_key")
+  @@index([payerAccount, network, asset, reservedAt])
+  @@index([status, nextAttemptAt])
+  @@index([stage, createdAt, id])
+}
+
+model CommerceRequestNonce {
+  hash      String   @id
+  expiresAt DateTime @db.Timestamptz(6)
+
+  @@index([expiresAt])
 }
 
 model Market {

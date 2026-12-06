@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ResearchReports } from "@/features/activity/research-reports";
+import { CommercePanel } from "@/features/commerce/CommercePanel";
 
 export default function NewsGuildPage() {
   return <main className="mx-auto max-w-6xl space-y-4 px-4 py-6 sm:px-6">
@@ -8,5 +9,6 @@ export default function NewsGuildPage() {
       <Link className="text-sm text-primary" href="/village">Return to Village</Link>
     </header>
     <ResearchReports />
+    <CommercePanel view="news" />
   </main>;
 }

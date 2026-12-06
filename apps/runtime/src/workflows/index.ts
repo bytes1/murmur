@@ -7,6 +7,7 @@ import type { MurmurDurableScheduler } from "../scheduler/boss";
 import { MURMUR_QUEUES } from "../scheduler/boss";
 import type { WorkflowConfig } from "./config";
 import { createResearchModel, type ResearchModel } from "./research";
+import { commerceActivity } from "../commerce/repository";
 import {
   atlasSchema, eventSchema, POLICY_VERSION, PolicyRejection, researchSchema, WorkflowBlocked,
   validateEvent, validateProposal,
@@ -21,7 +22,7 @@ const payloadSchema = z.object({ sourceEventId: z.string(), stage: z.enum(["qa",
 const progressSchema = z.object({
   research: z.object({ id: z.string(), model: z.string(), promptVersion: z.string(), researchedAtUtc: z.string(),
     sourceReferences: z.array(z.string()), evidenceHashes: z.array(z.string()), freshness: z.literal("verified"),
-    assessment: researchSchema }),
+    assessment: researchSchema, commerce: z.object({ requestId: z.string(), reportHash: z.string(), transactionHash: z.string() }).optional() }),
   draft: atlasSchema,
   proposalId: z.string(),
   marketId: z.string(),
@@ -103,6 +104,7 @@ interface WorkflowDependencies {
   stage: AppStage;
   finance: FinancialWorkflow;
   model: ResearchModel | null;
+  paidResearch?: (sourceEventId: string) => Promise<NonNullable<Progress["research"]>>;
   now?: () => Date;
 }
 
@@ -198,10 +200,11 @@ export function createMarketWorkflow(deps: WorkflowDependencies) {
             break;
           case "RESEARCHING": {
             if (!model) throw new WorkflowBlocked("AI_CREDENTIALS_REQUIRED");
-            const assessment = researchSchema.parse(await model.research(event));
-            const research = { id: `research:${sourceEventId}:1`, model: model.id, promptVersion: POLICY_VERSION,
+            const research = deps.paidResearch ? await deps.paidResearch(sourceEventId) : {
+              id: `research:${sourceEventId}:1`, model: model.id, promptVersion: POLICY_VERSION,
               researchedAtUtc: now().toISOString(), sourceReferences: [event.reference.sourceUrl, event.historicalCheck.sourceUrl],
-              evidenceHashes: [event.reference.rawBytesSha256, event.historicalCheck.rawBytesSha256], freshness: "verified" as const, assessment };
+              evidenceHashes: [event.reference.rawBytesSha256, event.historicalCheck.rawBytesSha256], freshness: "verified" as const,
+              assessment: researchSchema.parse(await model.research(event)) };
             if (!await advance(task, "RESEARCHED", "sage", "research.completed", { ...progress, research })) return;
             break;
           }
@@ -228,8 +231,18 @@ export function createMarketWorkflow(deps: WorkflowDependencies) {
                 initialProbabilityBps: proposal.draft.initialProbabilityBps, liquidityMicro: proposal.draft.liquidityMicro,
                 preferredMechanism: proposal.draft.preferredMechanism, selectedMechanism: "AMM",
                 mechanismRationale: proposal.mechanismRationale, policyVersion: POLICY_VERSION, status: "APPROVED",
+                ...(progress.research?.commerce ? { paidResearchRequestId: progress.research.commerce.requestId } : {}),
               } });
               result.proposalId = created.id;
+              if (progress.research?.commerce) {
+                const paid = progress.research.commerce;
+                const claim = await tx.commerceRequest.updateMany({ where: { id: paid.requestId, sourceEventId,
+                  status: "SERVICE_DELIVERED", finalizedAt: { not: null }, reportHash: paid.reportHash,
+                  transactionHash: paid.transactionHash }, data: { status: "SERVICE_CONSUMED" } });
+                if (!claim.count) throw new WorkflowBlocked("PAID_RESEARCH_LINK_INVALID");
+                const receipt = await tx.commerceRequest.findUniqueOrThrow({ where: { id: paid.requestId } });
+                await commerceActivity(tx, receipt, "report_consumed", "atlas", created.id);
+              }
               await tx.agentDecision.create({ data: { agentId: "sentinel", decisionType: "market.validation", action: "APPROVE",
                 rationale: proposal.mechanismRationale, estimatedProbBps: proposal.draft.initialProbabilityBps, policyApproved: true } });
             } })) return;

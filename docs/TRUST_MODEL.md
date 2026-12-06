@@ -113,3 +113,9 @@ The snapshotted appeal signer controls evidence-backed reviews of disputes and e
 ## Part 12 public presentation
 
 The Embassy and Tribunal expose only public trust and chain records. Stream payloads use an explicit scalar-field allowlist and stage filtering. Canonical evidence verification establishes document integrity. The release gate and external wallet authorization continue to control transactions. [Live village](LIVE_VILLAGE.md)
+
+## Part 14 Concordium x402 agent commerce boundaries
+
+- **Distinct role classification:** Sage may receive a separate Concordium CIS-8004 service identity (`murmur.service-card.v1`, `SERVICE_PROVIDE`) linked to `SAGE_CONCORDIUM_RECEIVING_ACCOUNT` without receiving any Solana signing key or Solana execution capability (`CREATE`, `FUND`, `TRADE`, `VOTE`, `REVIEW`). The seven Solana execution agents and twelve village citizens remain unchanged.
+- **Application-level commerce permissions & request binding:** `SERVICE_PURCHASE`, `SERVICE_PROVIDE`, `PAYMENT_SPONSOR`, and `SERVICE_BUDGET_MANAGE` are enforced in deterministic runtime policy and PostgreSQL constraints, not Solana capability bitmasks. `POST /api/services/sage/research` authenticates Atlas via `Murmur-Service-Proof` (single-use `CommerceRequestNonce`) and verifies Concordium owner/card/key relationships via Keeper before signing or settling.
+- **Explicit protocol limits:** x402 `exact` settlement proves a finalized sponsored Concordium transfer (`USDR` or `CCD`), not factual accuracy of Sage's research, not trustless payment-versus-delivery escrow, and not atomic cross-chain market creation on Solana. Sponsored transactions transfer network fees in CCD to `X402_SPONSOR_ACCOUNT` (recorded separately as `sponsorFeeMicroCcd`); fees are never eliminated. First-party Atlas -> Sage payments are operator-managed on TestNet and are explicitly labeled `first_party`, never external customer revenue. [Agent commerce](AGENT_COMMERCE.md)
