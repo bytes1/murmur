@@ -38,3 +38,9 @@ Copy `.env.example` to `.env.local` (never commit `.env*` files or keypairs).
 ## Documentation
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/INTEGRATION.md](docs/INTEGRATION.md), [docs/SECURITY.md](docs/SECURITY.md), and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+Open `/tour` for a wallet-free walkthrough of the village, 2D map, markets, Agent Embassy, and Oracle Tribunal. QA operators can use `/admin/demo` after [configuring the Demo Director](docs/DEMO_DIRECTOR.md).
+
+- [Part 13 implementation audit and on-chain proof pack](docs/PART13_PROOF.md)
+- [Solana submission copy, three-minute script and judge guide](docs/SOLANA_SUBMISSION.md)
+- [Release gates and live deployment status](docs/RELEASE_READINESS.md)

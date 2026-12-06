@@ -63,3 +63,9 @@ Evaluated live by `evaluateReleaseReadiness` (`apps/runtime/src/oracle/release-r
 ## Part 12 presentation checks
 
 Part 12 adds public presentation for the existing QA stage. It does not enable autonomous execution or satisfy the live market, attestation, escrow, settlement, or redemption release gates. Read-only replay and isolated browser fixture tests can exercise the UI while those gates are pending. [Live village](LIVE_VILLAGE.md)
+
+## Part 13 readiness
+
+Keep the frontend and runtime in **QA** with autonomous execution disabled. The December 7 IST read-only probe confirmed the live devnet executables and genuine provider evidence. It found zero verified execution agents, no initialized treasury, and zero governed markets. Seven public gates remain blocked. The Demo Director and judge tour are available locally. The production Vercel URL, Railway runtime, hosted wallet signing, archival RPC access and a full authorized live market lifecycle remain unverified. [Part 13 proof pack](PART13_PROOF.md)
+
+The production dependency audit reported zero critical and nine high-severity advisories. Review the open findings and verify the pinned image, actual runtime configuration and live recovery paths before approving public activation. [Security findings](PART13_PROOF.md#security-findings)

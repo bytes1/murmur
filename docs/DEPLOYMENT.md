@@ -11,6 +11,8 @@
 
 ## Frontend (Vercel)
 
+Import the **web** application as a single Next.js project. Set Root Directory to `apps/web` and enable **Include source files outside of the Root Directory in the Build Step** for the shared packages and workspace lockfile. Use Node 22, the repository's pnpm 10.27.0 and the preset's pnpm install and Next.js build. If the dashboard requires commands, use `pnpm install --frozen-lockfile` and `pnpm build` in the configured application root. Use a stable approved QA origin. Configure preview deployments against a separately approved preview runtime if their origins differ. [Vercel monorepo guide](https://vercel.com/docs/monorepos/monorepo-faq)
+
 - **Root directory**: `apps/web` (with workspace source transpilation enabled via `transpilePackages` in `apps/web/next.config.ts`).
 - **Environment variables**: only public `NEXT_PUBLIC_*` variables (`NEXT_PUBLIC_APP_STAGE=qa`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_RUNTIME_URL`, `NEXT_PUBLIC_SOLANA_RPC_URL`, `NEXT_PUBLIC_PM_AMM_PROGRAM_ID`, `NEXT_PUBLIC_COLLATERAL_MINT`, `NEXT_PUBLIC_MURMUR_PROGRAM_ID`).
 - **Stage switching**: Next.js inlines `NEXT_PUBLIC_APP_STAGE` at build time; switching between `qa` and `public` requires rebuilding and redeploying the web app in lockstep with the runtime.
@@ -18,12 +20,22 @@
 
 ## Runtime (Railway — Root Monorepo Deployment)
 
+Link the repository root to a Railway service. Railway uses `railway.json` to select the runtime Dockerfile, Prisma predeploy command and health endpoint. Verify the authorized Neon branch and run migration status using its direct URL before allowing the predeploy command to apply migrations. The Docker image includes the public Agent Cards and manifest used by boot assertions. Secrets belong in runtime variables. [Railway Dockerfiles](https://docs.railway.com/builds/dockerfiles) · [Railway predeploy](https://docs.railway.com/deployments/pre-deploy-command)
+
 - **Root directory**: **repository root** (NOT `apps/runtime`). Configured in `railway.json` + `Dockerfile.runtime` (Linux `node:22-bookworm-slim`).
 - **Build**: `pnpm install --frozen-lockfile && pnpm --filter @murmur/database db:generate && pnpm --filter @murmur/runtime... build`
 - **Predeploy**: `pnpm --filter @murmur/database db:migrate:deploy`
 - **Start**: `pnpm --filter @murmur/runtime start`
 - **Healthcheck**: `GET /health` on `0.0.0.0:$PORT`
 - **Required Railway secrets**: `DATABASE_URL` (Neon pooled), `DATABASE_URL_UNPOOLED` (Neon direct), `PG_BOSS_SCHEMA=pgboss`, `ORBITFLARE_RPC_URL`, `SOLANA_DEVNET_GENESIS_HASH=EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG`, `AGENT_MASTER_SEED` (EXACT same 64-byte base64 value used locally — never regenerate on Railway!), `AGENT_WALLET_DERIVATION_VERSION=1`, `NEXT_PUBLIC_APP_STAGE=qa`, `RUNTIME_ALLOWED_ORIGIN=<vercel-url>`, `ENABLE_AUTONOMOUS_EXECUTION=false`.
+
+### QA deployment smoke
+
+1. Set `NEXT_PUBLIC_RUNTIME_URL` to the Railway HTTPS origin and `NEXT_PUBLIC_SOLANA_RPC_URL` to its `/api/rpc` gateway. Set `NEXT_PUBLIC_APP_URL` and `RUNTIME_ALLOWED_ORIGIN` to the final Vercel HTTPS origin. Redeploy web after changing its public build variables.
+2. Verify Railway `GET /health` returns the right stage, immutable devnet genesis and worker readiness. Use `GET /api/config` to verify live stage alignment. Check `GET /api/events` returns `text/event-stream` and its heartbeat arrives on an open connection. Confirm the Vercel origin receives the exact CORS allow-origin header and different origins receive no browser access.
+3. Browse `/tour`, `/village`, `/village?view=2d`, `/markets/crypto`, `/agents`, and `/oracle` on both desktop and mobile. Check Agent Card HTTPS URLs and raw hashes before owner-approved Concordium registration.
+4. For a dedicated operator deployment use [Demo Director setup](DEMO_DIRECTOR.md). Leave public autonomous execution disabled and use the [release readiness report](RELEASE_READINESS.md) to track live acceptance.
+5. Verify archive access against a public devnet block before trusting the chain index. Confirm external-wallet sign/send and one genuine settlement lifecycle once QA prerequisites are satisfied. Run the bundle and release secret scans before publication.
 
 ## Contracts (WSL -> Solana Devnet — Parts 02/04/10)
 

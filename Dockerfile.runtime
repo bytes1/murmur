@@ -28,6 +28,7 @@ COPY packages/data-providers/package.json ./packages/data-providers/
 RUN pnpm install --frozen-lockfile --prod=false --filter @murmur/runtime... --filter @murmur/database
 
 COPY apps/runtime ./apps/runtime
+COPY apps/web/public/agents ./apps/web/public/agents
 COPY packages/core ./packages/core
 COPY packages/database ./packages/database
 COPY packages/market-engine ./packages/market-engine

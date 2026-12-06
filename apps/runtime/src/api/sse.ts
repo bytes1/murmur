@@ -36,6 +36,7 @@ export function createPublicActivitySseStream(params: {
   heartbeatIntervalMs?: number;
   maxBatchSize?: number;
   stage?: "qa" | "public";
+  onClose?: () => void;
 }): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const pollIntervalMs = params.pollIntervalMs ?? 1_500;
@@ -53,6 +54,7 @@ export function createPublicActivitySseStream(params: {
   let onAbort: (() => void) | undefined;
 
   const cleanup = () => {
+    if (closed) return;
     closed = true;
     if (onAbort) params.signal.removeEventListener("abort", onAbort);
     if (pollTimer) {
@@ -63,6 +65,7 @@ export function createPublicActivitySseStream(params: {
       clearInterval(heartbeatTimer);
       heartbeatTimer = null;
     }
+    params.onClose?.();
   };
 
   return new ReadableStream<Uint8Array>({

@@ -1,5 +1,9 @@
 # Murmur Cross-Chain Agent Trust Model (Part 08)
 
+## Demo Director operator boundary
+
+The runtime permits a QA operator with a valid session to request predefined workflows. A stored Demo Director request authorizes dispatch within its short validity window. Identity, financial risk, market stage, oracle evidence, deadline and signer checks remain in the respective workflow services and on-chain program. Closing a walkthrough stops its unclaimed steps. Independently reconciled trades, settlements, bond recovery and redemptions continue under existing authority. Historical replay is read-only and marks unavailable transaction history as unverified. [Demo Director](DEMO_DIRECTOR.md)
+
 ## 1. Purpose and Honest Trust Scope
 
 Murmur combines **Concordium TestNet** identity accountability with **Solana Devnet** execution enforcement:

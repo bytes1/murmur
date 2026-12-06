@@ -31,6 +31,8 @@ const VillageCanvas = dynamic(
 
 export interface VillageExperienceProps {
   compact?: boolean;
+  initialView?: "2d" | "3d";
+  initialHub?: string;
 }
 
 /**
@@ -40,7 +42,7 @@ export interface VillageExperienceProps {
  * - Compact mode (`/`): Framed interactive 3D diorama preview with quick
  *   district selector and CTA to enter the full village experience.
  */
-export function VillageExperience({ compact = false }: VillageExperienceProps) {
+export function VillageExperience({ compact = false, initialView, initialHub }: VillageExperienceProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewMode = useVillageStore((s) => s.viewMode);
   const selectedHubId = useVillageStore((s) => s.selectedHubId);
@@ -49,12 +51,18 @@ export function VillageExperience({ compact = false }: VillageExperienceProps) {
   );
   const setViewMode = useVillageStore((s) => s.setViewMode);
   const setSelectedHubId = useVillageStore((s) => s.setSelectedHubId);
+  const fastTravelToHub = useVillageStore((s) => s.fastTravelToHub);
 
   const runtimeData = useRuntimeVillageData(!compact);
 
   useEffect(() => {
     hydrateFromBrowserStorage();
-  }, [hydrateFromBrowserStorage]);
+    if (initialView) setViewMode(initialView);
+    if (initialHub && getHubById(initialHub)) {
+      fastTravelToHub(initialHub);
+      setSelectedHubId(initialHub);
+    }
+  }, [hydrateFromBrowserStorage, initialView, initialHub, fastTravelToHub, setViewMode, setSelectedHubId]);
 
   if (!compact) {
     return (

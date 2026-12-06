@@ -297,12 +297,16 @@ async function chainClock(): Promise<bigint> {
 }
 
 async function waitUntilClock(target: bigint) {
-  console.log(JSON.stringify({ waitingForValidatorClock: target.toString() }));
-  for (let i = 0; i < 270; i++) {
-    if ((await chainClock()) >= target) return;
+  let observed = await chainClock();
+  // A 330s trading window plus rounding to an exact five-minute candle can take 629s.
+  const waitMs = Number(target > observed ? target - observed : 0n) * 1000 + 180_000;
+  const timeout = Date.now() + waitMs;
+  console.log(JSON.stringify({ waitingForValidatorClock: target.toString(), observed: observed.toString() }));
+  while (observed < target && Date.now() < timeout) {
     await delay(2_000);
+    observed = await chainClock();
   }
-  throw new Error(`Validator clock did not reach ${target}`);
+  if (observed < target) throw new Error(`Validator clock did not reach ${target} (observed ${observed})`);
 }
 
 async function main() {

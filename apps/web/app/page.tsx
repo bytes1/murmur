@@ -54,6 +54,10 @@ export default function HomePage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <Link href="/tour"
+            className="inline-flex h-10 items-center rounded-lg border border-border bg-secondary px-4 text-sm font-medium hover:bg-secondary/80">
+            Judge tour
+          </Link>
           <Link
             href="/village"
             className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-500 px-4 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-400"

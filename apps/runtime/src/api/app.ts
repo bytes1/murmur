@@ -54,6 +54,7 @@ export function createRuntimeApp(params: {
   scheduler?: MurmurDurableScheduler | null;
   tradingConfig?: TradingConfig;
   oracleService?: OracleRuntimeService;
+  demoRoutes?: ReturnType<typeof import("../demo/routes").createDemoRoutes>;
 }): Hono {
   const { config, db, probes, keeper } = params;
   const challenges =
@@ -70,8 +71,8 @@ export function createRuntimeApp(params: {
   });
   const engineRegistry = createDefaultMarketEngineRegistry({ rpc: serverRpc });
   const engine = engineRegistry.resolveOrReject("AMM");
-  app.route("/api/analytics", createTradingAnalyticsApp(db, config, serverRpc, params.tradingConfig));
   const marketStateCache = new Map<string, { expires: number; state: ReturnType<typeof readMarketState> }>();
+  let activityStreams = 0;
   const rpcGatewayHandler = createRpcGatewayHandler({
     upstreamRpcUrl: config.orbitflareRpcUrl,
     fetchImpl: params.rpcFetchImpl,
@@ -86,10 +87,13 @@ export function createRuntimeApp(params: {
         return origin === config.allowedOrigin ? origin : "";
       },
       allowMethods: ["GET", "POST", "OPTIONS"],
-      allowHeaders: ["Content-Type", "Last-Event-ID"],
+      allowHeaders: ["Content-Type", "Last-Event-ID", "Authorization"],
       maxAge: 600,
     }),
   );
+  app.onError((_error, c) => c.json({ error: "RUNTIME_REQUEST_FAILED" }, 500));
+  if (params.demoRoutes) app.route("/api/admin/demo", params.demoRoutes);
+  app.route("/api/analytics", createTradingAnalyticsApp(db, config, serverRpc, params.tradingConfig));
 
   app.get("/health", async (c) => {
     const [pooled, direct, chain, scheduler] = await Promise.all([
@@ -130,8 +134,8 @@ export function createRuntimeApp(params: {
           pendingReleaseGates: stagePolicy.pendingReleaseGates,
         },
         dependencies: {
-          neonPooled: pooled,
-          neonDirect: direct,
+          neonPooled: { ok: pooled.ok, latencyMs: pooled.latencyMs },
+          neonDirect: { ok: direct.ok, latencyMs: direct.latencyMs },
           pgBoss: {
             started: scheduler.started,
             schema: scheduler.schema,
@@ -143,7 +147,6 @@ export function createRuntimeApp(params: {
             ok: chain.ok,
             genesisMatch: chain.genesisMatch,
             solanaCore: chain.solanaCore ?? null,
-            error: chain.error ?? null,
           },
           agentBootIntegrity: {
             mode: boot.mode,
@@ -152,7 +155,6 @@ export function createRuntimeApp(params: {
             schedulingEnabled: boot.schedulingEnabled,
             derivationVersion: boot.derivationVersion,
             mismatchCount: boot.mismatches.length,
-            mismatches: boot.mismatches,
           },
         },
       },
@@ -705,11 +707,14 @@ export function createRuntimeApp(params: {
       );
     }
 
+    if (activityStreams >= 64) return c.json({ error: "ACTIVITY_STREAM_CAPACITY" }, 429, { "Retry-After": "15" });
+    activityStreams++;
     const stream = createPublicActivitySseStream({
       prisma: db.prisma,
       initialCursor,
       signal: c.req.raw.signal,
       stage: config.appStage,
+      onClose: () => { activityStreams--; },
     });
 
     return new Response(stream, {

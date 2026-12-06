@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import {
   PUBLIC_RPC_METHOD_ALLOWLIST,
   SOLANA_MAX_LEGACY_TX_BYTES,
@@ -186,10 +187,18 @@ export function createRpcGatewayHandler(options: RpcGatewayOptions) {
 
   const ipBuckets = new Map<string, number[]>();
   const readCache = new Map<string, { expiresAt: number; result: unknown }>();
+  const limitBody = bodyLimit({ maxSize: maxBodyBytes, onError: (c) =>
+    c.json(makeRpcError(null, -32600, `Request body exceeds ${maxBodyBytes} byte gateway limit`), 413) });
+  let lastSweep = 0;
 
   function checkRateLimit(ipKey: string): { allowed: boolean; retryAfterSeconds: number } {
     const now = Date.now();
     const cutoff = now - 60_000;
+    if (now - lastSweep >= 60_000) {
+      for (const [key, timestamps] of ipBuckets) if ((timestamps.at(-1) ?? 0) <= cutoff) ipBuckets.delete(key);
+      lastSweep = now;
+    }
+    if (ipBuckets.size >= 4096 && !ipBuckets.has(ipKey)) return { allowed: false, retryAfterSeconds: 60 };
     const timestamps = (ipBuckets.get(ipKey) ?? []).filter((t) => t > cutoff);
     if (timestamps.length >= rateLimitPerMinute) {
       const oldest = timestamps[0] ?? now;
@@ -205,7 +214,8 @@ export function createRpcGatewayHandler(options: RpcGatewayOptions) {
   async function forwardSingleToUpstream(req: JsonRpcRequest): Promise<JsonRpcResponse> {
     const id = req.id ?? null;
     const ttl = SAFE_READ_CACHE_TTL_MS[req.method as AllowedPublicRpcMethod];
-    const cacheKey = ttl ? `${req.method}:${JSON.stringify(req.params ?? [])}` : null;
+    const cacheParams = ttl ? JSON.stringify(req.params ?? []) : "";
+    const cacheKey = ttl && cacheParams.length <= 256 ? `${req.method}:${cacheParams}` : null;
 
     if (cacheKey) {
       const hit = readCache.get(cacheKey);
@@ -283,6 +293,7 @@ export function createRpcGatewayHandler(options: RpcGatewayOptions) {
       }
 
       if (cacheKey && ttl) {
+        if (readCache.size >= 128 && !readCache.has(cacheKey)) readCache.delete(readCache.keys().next().value!);
         readCache.set(cacheKey, {
           expiresAt: Date.now() + ttl,
           result: body.result,
@@ -297,10 +308,10 @@ export function createRpcGatewayHandler(options: RpcGatewayOptions) {
     }
   }
 
-  return async function handleRpcGateway(c: Context) {
+  async function handleRpcGateway(c: Context) {
     const ipKey =
-      c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ||
-      c.req.header("x-real-ip")?.trim() ||
+      c.req.header("x-forwarded-for")?.split(",").at(-1)?.trim().slice(0, 64) ||
+      c.req.header("x-real-ip")?.trim().slice(0, 64) ||
       "local";
 
     const rate = checkRateLimit(ipKey);
@@ -361,6 +372,12 @@ export function createRpcGatewayHandler(options: RpcGatewayOptions) {
 
     const response = await forwardSingleToUpstream(check.request);
     return c.json(response, 200);
+  }
+  return async (c: Context) => {
+    const rejected = await limitBody(c, async () => {
+      c.res = await handleRpcGateway(c);
+    });
+    return rejected ?? c.res;
   };
 }
 

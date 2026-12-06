@@ -2,6 +2,74 @@
 
 Murmur combines a client-only 3D village and trading UI with a durable Node.js autonomous runtime, Solana devnet governance + PREDICT pm-AMM markets, and Concordium testnet agent identity verification.
 
+## Demo and lifecycle diagrams
+
+```mermaid
+flowchart LR
+    Web["Next.js · village, wallet, Tribunal, Demo Director"] --> API["Hono · public API and protected QA controls"]
+    API --> Neon[("Neon · application and pg-boss schemas")]
+    Neon --> Workers["Durable workers"]
+    Workers --> Orbit["Private OrbitFlare devnet RPC"]
+    Orbit --> Murmur["Anchor · governance PDA"]
+    Murmur --> Predict["PREDICT pm-AMM · SPL outcome shares"]
+    Workers --> CIS["Concordium testnet · registry and binding"]
+    API -->|SSE and HTTP catch-up| Web
+```
+
+```mermaid
+flowchart LR
+    Source["Future provider event"] --> Echo["Echo registers source"]
+    Echo --> Sage["Sage research"]
+    Sage --> Atlas["Atlas draft"]
+    Atlas --> Sentinel["Sentinel validates committed rules"]
+    Sentinel --> Keeper["Keeper verifies capability"]
+    Keeper --> Mint["Mint reserves treasury allocation"]
+    Mint --> Create["Create and reconcile governed PREDICT market"]
+    Create --> Fund["Fund and publish after confirmation"]
+```
+
+```mermaid
+flowchart LR
+    Eligibility["Eligible market and current index"] --> Traders["Bull or Bear proposes trade or HOLD"]
+    Traders --> Rule["Deterministic risk and capability checks"]
+    Rule -->|Approved| Intent["Persist intent and confirm transaction over HTTP"]
+    Rule -->|HOLD or rejected| Record["Record decision"]
+    Intent --> Index["Index finalized swap"]
+    Index --> Portfolio["Reconstruct position and attribution"]
+```
+
+```mermaid
+flowchart LR
+    Observation["Committed historical observation"] --> Votes["Evidence hash and eligible council votes"]
+    Votes --> Quorum["Binary quorum"]
+    Votes --> Timeout["No-quorum escalation"]
+    Quorum --> Window["Challenge window"]
+    Window -->|Bonded challenge| Review["Independent appeal"]
+    Timeout --> Review
+    Window -->|Deadline passes| Final["Atomic Murmur and PREDICT settlement"]
+    Review --> Final
+    Final --> Claims["Eligible payout and bond recovery"]
+```
+
+```mermaid
+flowchart LR
+    Card["Public HTTPS Agent Card"] --> Registry["CIS-8004 registration"]
+    Binding["CIS-8 binds external Solana key"] --> Verify["Keeper checks registry, binding and card hash"]
+    Registry --> Verify
+    Verify --> Attester["Authorized attester signs"]
+    Attester --> PDA["Solana AgentAttestation PDA"]
+    PDA --> Action["Role and capability enforced at execution"]
+```
+
+```mermaid
+flowchart LR
+    Workflow["Workflow record or reconciled chain event"] --> Outbox[("Durable Neon activity outbox")]
+    Outbox --> Stream["Stage-filtered SSE and cursor catch-up"]
+    Stream --> Browser["Shared subscriber and deduplication"]
+    Browser --> Movement["Citizen and district activity"]
+    Outbox --> Replay["Separate authenticated historical replay"]
+```
+
 ## Core Principles
 
 1. **Chain as source of truth**: UI and NeonDB PostgreSQL (`public` schema for Prisma, isolated `pgboss` schema for `pg-boss`) reconcile against confirmed Solana devnet and Concordium testnet state; neither the UI nor database is authoritative for balances, votes, or final settlement.

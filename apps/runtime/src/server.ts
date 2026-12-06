@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { serve } from "@hono/node-server";
+import { parseBooleanSwitch } from "@murmur/core";
 import {
   createMurmurDatabase,
   redactDatabaseUrl,
@@ -19,8 +20,10 @@ import { registerTrustVerificationJobs } from "./agents/jobs";
 import { createKeeper } from "./agents/keeper";
 import { createRuntimeApp } from "./api/app";
 import { loadLocalEnvFallback, parseRuntimeConfig } from "./config";
+import { createDemoController } from "./demo/controller";
+import { createDemoRoutes } from "./demo/routes";
 import { evaluateRuntimeRequestPolicy, loadRuntimeStageConfig } from "./policies/index";
-import { MurmurDurableScheduler } from "./scheduler/boss";
+import { MURMUR_QUEUES, MurmurDurableScheduler } from "./scheduler/boss";
 import { parseWorkflowConfig } from "./workflows/config";
 import { createFinancialWorkflow } from "./workflows/finance";
 import { registerMarketWorkflow } from "./workflows/index";
@@ -111,10 +114,8 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
   const tradingConfig = parseTradingConfig(mergedEnv);
   const oracleConfig = parseOracleRuntimeConfig(mergedEnv);
   const db = createMurmurDatabase(config.database, {
-    onPoolError: (poolKind, err) => {
-      console.warn(
-        `[@murmur/runtime] Neon ${poolKind} pool transient error: ${err.message}`,
-      );
+    onPoolError: (poolKind) => {
+      console.warn(`[@murmur/runtime] Neon ${poolKind} pool transient error`);
     },
   });
 
@@ -134,7 +135,7 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
   if (!pooledPing.ok || !directPing.ok) {
     await db.disconnect();
     throw new Error(
-      `NeonDB connectivity check failed: pooled=${pooledPing.ok ? "ok" : pooledPing.error} direct=${directPing.ok ? "ok" : directPing.error}`,
+      `NeonDB connectivity check failed: pooled=${pooledPing.ok} direct=${directPing.ok}`,
     );
   }
 
@@ -145,9 +146,7 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
   );
   if (!chainProbe.ok || !chainProbe.genesisMatch) {
     await db.disconnect();
-    throw new Error(
-      `OrbitFlare devnet genesis assertion failed: ${chainProbe.error ?? "genesis mismatch"}`,
-    );
+    throw new Error("OrbitFlare devnet genesis check failed");
   }
 
   // 3. Run strict boot-time derived key / card / DB integrity assertions
@@ -163,7 +162,7 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
   if (bootAssertion.mode === "mismatch_locked") {
     console.error(
       "[@murmur/runtime] BOOT INTEGRITY MISMATCH — signing & scheduling LOCKED:",
-      bootAssertion.mismatches,
+      { count: bootAssertion.mismatches.length },
     );
   } else if (bootAssertion.mode === "pre_bootstrap_shell") {
     console.warn(
@@ -198,6 +197,9 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
 
   // 4. Start pg-boss on Neon direct connection in isolated pgboss schema
   const scheduler = new MurmurDurableScheduler(config.database);
+  const demo = parseBooleanSwitch(mergedEnv.ENABLE_DEMO_DIRECTOR, false) && config.appStage === "qa" ?
+    createDemoController({ db, runtime: config, config: tradingConfig, workflow: workflowConfig,
+      boot: bootAssertion, keeper, oracle: oracleService, scheduler }) : null;
   try {
     await scheduler.start({
       enableAutonomousSchedules: bootAssertion.schedulingEnabled &&
@@ -219,6 +221,8 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
       scheduler,
       bootLocked: bootAssertion.mode === "mismatch_locked",
     });
+    if (demo?.enabled()) await demo.register();
+    else await scheduler.boss.unschedule(MURMUR_QUEUES.DEMO_RECOVER);
   } catch {
     await scheduler.stop().catch(() => undefined);
     await db.disconnect();
@@ -236,6 +240,7 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
     challenges,
     scheduler,
     oracleService,
+    demoRoutes: demo ? createDemoRoutes({ controller: demo, origin: config.allowedOrigin, secret: keeper.config.adminSecret }) : undefined,
     probes: {
       async getOrbitFlareStatus() {
         if (Date.now() - lastChainProbeAt > 30_000) {

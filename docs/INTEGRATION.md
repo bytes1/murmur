@@ -1,5 +1,9 @@
 # Murmur Integration Record
 
+## Part 13 evidence and release checks
+
+The [Part 13 proof pack](PART13_PROOF.md) records the current Solana devnet and Concordium testnet reads, local PREDICT lifecycle checks, Vercel and Railway deployment status, and the implementation audit for Parts 01–12. Local validator transaction IDs correspond to isolated ledger state and local test collateral. Confirmed devnet transactions are linked separately.
+
 Updated after **Part 04 — PREDICT Market Engine Adapter, Foundational Anchor Program & HTTP RPC Gateway**. Every item distinguishes locally verified, cloned-binary verified, live devnet/testnet/NeonDB verified, and blocked external gates. Never commit secrets or API keys here.
 
 ---

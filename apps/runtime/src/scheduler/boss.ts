@@ -23,6 +23,8 @@ export const MURMUR_QUEUES = Object.freeze({
   ORACLE_REDEEM: "murmur.oracle.redeem",
   TRUST_VERIFY: "murmur.trust.verify",
   TRUST_SWEEP: "murmur.trust.sweep",
+  DEMO_RUN: "murmur.demo.run",
+  DEMO_RECOVER: "murmur.demo.recover",
 } as const);
 
 export type MurmurQueueName = (typeof MURMUR_QUEUES)[keyof typeof MURMUR_QUEUES];
@@ -63,13 +65,8 @@ export class MurmurDurableScheduler {
       supervise: true,
     });
 
-    this.boss.on("error", (err) => {
-      this.lastError =
-        err instanceof Error
-          ? err.message
-          : typeof err === "string"
-            ? err
-            : JSON.stringify(err);
+    this.boss.on("error", () => {
+      this.lastError = "QUEUE_CONNECTION_ERROR";
       console.warn(`[@murmur/runtime:pg-boss] error: ${this.lastError}`);
     });
   }
@@ -181,8 +178,8 @@ export class MurmurDurableScheduler {
     if (this.started) {
       try {
         schemaVersion = await this.boss.schemaVersion();
-      } catch (err) {
-        this.lastError = err instanceof Error ? err.message : String(err);
+      } catch {
+        this.lastError = "QUEUE_SCHEMA_CHECK_FAILED";
       }
     }
     return {
