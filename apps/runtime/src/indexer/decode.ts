@@ -205,6 +205,14 @@ export function decodeMarketTransaction(raw: unknown, signature: string, market:
             Object.assign(payload, { outcome, evidenceHash: data.subarray(9, 41).toString("hex") });
           } else if (current === "CHALLENGE_BOND_DEPOSITED" && data.length === 40) {
             payload.evidenceHash = data.subarray(8).toString("hex");
+            if (accounts[4]) {
+              payload.bondVault = accounts[4];
+              const { transfers } = tokenEffects(children, keys);
+              const deposited = transfers
+                .filter((t) => t.destination === accounts[4])
+                .reduce((sum, t) => sum + t.amount, 0n);
+              if (deposited > 0n) payload.amountMicro = deposited.toString();
+            }
           } else if (current === "RESOLUTION_ESCALATED") {
             const escalated = eventLogs.find((item) => item.kind === "APPEAL_TIMEOUT" || item.kind === "RESOLUTION_ESCALATED");
             if (escalated) {
@@ -240,7 +248,30 @@ export function decodeMarketTransaction(raw: unknown, signature: string, market:
       [ix.ixClaimWinnings, "REDEMPTION"], [ix.ixRedeemPair, "REDEEM_PAIR"],
     ] as const;
     const kind = lifecycle.find(([discriminator]) => matches(data, discriminator))?.[1];
-    if (kind) result.events.push({ ...event, kind });
+    if (kind === "REDEMPTION") {
+      const payload: Record<string, string> = {};
+      if (accounts[0] && children.length > 0) {
+        const owner = new PublicKey(accounts[0]);
+        const userCollateralAta = derivePredictAta(new PublicKey(market.collateralMint), owner, true).toBase58();
+        const userYesAta = derivePredictAta(new PublicKey(market.yesMint), owner, true).toBase58();
+        const userNoAta = derivePredictAta(new PublicKey(market.noMint), owner, true).toBase58();
+        const { transfers, balances } = tokenEffects(children, keys);
+        const payout = transfers
+          .filter((t) => t.source === market.vaultAddress && t.destination === userCollateralAta)
+          .reduce((sum, t) => sum + t.amount, 0n);
+        const yesDelta = balances.get(userYesAta) ?? 0n;
+        const noDelta = balances.get(userNoAta) ?? 0n;
+        if (payout > 0n) payload.payoutMicro = payout.toString();
+        if (yesDelta < 0n) {
+          payload.winningSide = "YES";
+          payload.sharesBurnedMicro = (-yesDelta).toString();
+        } else if (noDelta < 0n) {
+          payload.winningSide = "NO";
+          payload.sharesBurnedMicro = (-noDelta).toString();
+        }
+      }
+      result.events.push({ ...event, kind, payload });
+    } else if (kind) result.events.push({ ...event, kind });
     else result.events.push({ ...event, kind: "UNSUPPORTED_INSTRUCTION" });
   }
   message.instructions.forEach((call, outer) => {

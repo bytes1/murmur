@@ -15,8 +15,12 @@ export const MURMUR_QUEUES = Object.freeze({
   TRADE_RECOVER: "murmur.trade.recover",
   INDEX_MARKET: "murmur.index.market",
   INDEX_SWEEP: "murmur.index.sweep",
+  ORACLE_DISCOVER: "murmur.oracle.discover",
   ORACLE_VOTE: "murmur.oracle.vote",
+  ORACLE_AUDIT: "murmur.oracle.audit",
+  ORACLE_TIMEOUT: "murmur.oracle.timeout",
   ORACLE_SETTLE: "murmur.oracle.settle",
+  ORACLE_REDEEM: "murmur.oracle.redeem",
   TRUST_VERIFY: "murmur.trust.verify",
   TRUST_SWEEP: "murmur.trust.sweep",
 } as const);

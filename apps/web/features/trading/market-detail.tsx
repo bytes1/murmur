@@ -10,6 +10,7 @@ import { MarketEmptyState } from "./market-browser";
 import { categoryLabel, TradingLayout } from "./trading-layout";
 import { ProbabilityChart } from "./probability-chart";
 import { percent, TradeDock, units, type TradeSelection } from "./trade-panel";
+import { OracleLifecyclePanel } from "./oracle-lifecycle-panel";
 
 const formatDate = (iso: string) => new Date(iso).toLocaleString();
 
@@ -93,18 +94,9 @@ export function MarketDetail({ id, initialTrade }: { id: string; initialTrade?: 
             </dl>
             <a href={explorer(`address/${market.chainAddress}`)} target="_blank" rel="noreferrer" className="mt-3 flex w-fit items-center gap-1 text-xs text-primary">Market on Solana Explorer <ArrowUpRight className="size-3" /></a>
           </section>
-          {oracle && <details className="rounded-md border bg-trading-surface p-3.5">
-            <summary className="cursor-pointer text-sm font-semibold">On-chain oracle</summary>
-            <div className="mt-2 space-y-1 text-xs text-muted-foreground">
-              <p>{oracle.tallies.yes} YES · {oracle.tallies.no} NO · {oracle.tallies.unknown} abstained · quorum {oracle.quorum} of {oracle.council.length}</p>
-              {oracle.proposedOutcome && <p>Proposed outcome {oracle.proposedOutcome}</p>}
-              {oracle.challengeDeadline && <p>Challenge deadline {formatDate(oracle.challengeDeadline)}</p>}
-              {oracle.appealDeadline && <p>Appeal deadline {formatDate(oracle.appealDeadline)}</p>}
-              <p>Challenge bond {units(oracle.challengeBondMicro)} mUSDC
-                {oracle.challenge && ` · ${oracle.challenge.bond.claimed ? "paid" : oracle.challenge.bond.disposition.toLowerCase().replaceAll("_", " ")}`}</p>
-              <a className="text-primary" href={explorer(`address/${oracle.marketRecord}`)} target="_blank" rel="noreferrer">Oracle record on Solana Explorer</a>
-            </div>
-          </details>}
+          {market.marketRecordPda && (
+            <OracleLifecyclePanel marketId={market.id} fallbackOracle={oracle ?? null} />
+          )}
           <details className="rounded-md border bg-trading-surface p-3.5">
             <summary className="cursor-pointer text-sm font-semibold">Resolution rules</summary>
             <div className="mt-2 space-y-2 text-xs text-muted-foreground">

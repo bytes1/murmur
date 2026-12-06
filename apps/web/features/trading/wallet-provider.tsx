@@ -19,8 +19,11 @@ type ConnectedWallet = { wallet: StandardWallet; account: WalletAccount };
 type Intent =
   | { kind: "swap"; marketId: string; action: TradeAction; side: OutcomeSide; amountInMicro: string; minOutMicro: string; maxSlippageBps: number; quotedAtUnix: number }
   | { kind: "claim"; marketId: string }
-  | { kind: "faucet" };
-type PendingSignature = { signature: string; lastValidBlockHeight: number | null };
+  | { kind: "faucet" }
+  | { kind: "submit_challenge"; marketId: string; explanation: string; sourceReferences: string[]; supportingObservationValue?: string | null }
+  | { kind: "claim_bond"; marketId: string }
+  | { kind: "resolve_challenge"; marketId: string; decision: "UPHOLD_PROPOSAL" | "OVERTURN_PROPOSAL" | "NO_QUORUM_DECISION"; explicitOutcome?: "YES" | "NO"; rationale: string };
+type PendingSignature = { signature: string; lastValidBlockHeight: number | null; statusPathPrefix?: "/api/trading" | "/api/oracle/actions" };
 export type WalletTransaction = {
   status: "authorizing" | "signing" | "confirming" | "confirmed" | "failed" | "unknown";
   message: string; signature?: string;
@@ -209,7 +212,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     } catch { /* A disconnected RPC gives an unknown outcome. */ }
     if (lastValidBlockHeight !== null) {
       try {
-        const record = await tradingRequest<{ status: string }>(`/api/trading/status/${signature}`);
+        const prefix = pending.statusPathPrefix ?? "/api/trading";
+        const record = await tradingRequest<{ status: string }>(`${prefix}/status/${signature}`);
         if (record.status === "CONFIRMED") result = "confirmed";
         else if (record.status === "FAILED") result = "failed";
       } catch (problem) {
@@ -263,14 +267,22 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         if (connectionRef.current?.wallet !== wallet || connectionRef.current.account.address !== address) throw new Error("The connected wallet changed. Start again with the current wallet.");
       };
       assertConnected();
-      const challenge = await tradingRequest<{ id: string; message: string }>("/api/trading/challenge", { ...intent, wallet: address, frontendStage: tradingEnv.appStage });
+      const isOracleAction =
+        intent.kind === "submit_challenge" ||
+        intent.kind === "claim_bond" ||
+        intent.kind === "resolve_challenge";
+      const actionBase = isOracleAction ? "/api/oracle/actions" : "/api/trading";
+      const challengePayload = isOracleAction
+        ? { ...intent, wallet: address }
+        : { ...intent, wallet: address, frontendStage: tradingEnv.appStage };
+      const challenge = await tradingRequest<{ id: string; message: string }>(`${actionBase}/challenge`, challengePayload);
       notify(address, { status: "authorizing", message: "Approve the Murmur authorization message in your wallet." });
       const [authorization] = await message.signMessage({ account, message: new TextEncoder().encode(challenge.message) });
       if (!authorization) throw new Error("The wallet returned no authorization signature.");
       assertConnected();
-      const prepared = await tradingRequest<Prepared>("/api/trading/prepare", { id: challenge.id, signature: encodeBytesToBase64(authorization.signature) });
+      const prepared = await tradingRequest<Prepared>(`${actionBase}/prepare`, { id: challenge.id, signature: encodeBytesToBase64(authorization.signature) });
       if (prepared.kind !== "transaction") {
-        pending = { signature: prepared.signature, lastValidBlockHeight: prepared.kind === "pending" ? prepared.lastValidBlockHeight : null };
+        pending = { signature: prepared.signature, lastValidBlockHeight: prepared.kind === "pending" ? prepared.lastValidBlockHeight : null, statusPathPrefix: actionBase };
       } else {
         assertConnected();
         if (!signing || Date.now() >= prepared.expires) throw new Error("The quote expired. Request a fresh quote before signing.");
@@ -280,10 +292,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         if (!signed) throw new Error("The wallet returned no signed transaction.");
         const tx = Transaction.from(new Uint8Array(signed.signedTransaction));
         if (!tx.signature) throw new Error("The wallet returned an unsigned transaction.");
-        pending = { signature: encodeBase58(tx.signature), lastValidBlockHeight: prepared.lastValidBlockHeight };
+        pending = { signature: encodeBase58(tx.signature), lastValidBlockHeight: prepared.lastValidBlockHeight, statusPathPrefix: actionBase };
         pendingRef.current.set(address, pending); rememberPending(address, pending);
         try {
-          await tradingRequest("/api/trading/submit", { id: prepared.id, signedTransaction: encodeBytesToBase64(signed.signedTransaction) });
+          await tradingRequest(`${actionBase}/submit`, { id: prepared.id, signedTransaction: encodeBytesToBase64(signed.signedTransaction) });
         } catch (problem) {
           if (problem instanceof ApiError && problem.status < 500) {
             pending = null; pendingRef.current.delete(address); rememberPending(address, null);

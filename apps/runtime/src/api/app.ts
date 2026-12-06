@@ -30,6 +30,7 @@ import { createTradingAnalyticsApp, marketTradeTotals } from "../trading/analyti
 import type { TradingConfig } from "../trading/config";
 import { createTrustAndAdminRoutes } from "./trust-routes";
 import { readOracleState } from "./oracle-state";
+import { createOracleApiRoutes, type OracleRuntimeService } from "../oracle";
 
 export interface RuntimeDependencyProbe {
   getOrbitFlareStatus(): Promise<{
@@ -51,6 +52,7 @@ export function createRuntimeApp(params: {
   challenges?: VerificationChallengeService;
   scheduler?: MurmurDurableScheduler | null;
   tradingConfig?: TradingConfig;
+  oracleService?: OracleRuntimeService;
 }): Hono {
   const { config, db, probes, keeper } = params;
   const challenges =
@@ -433,6 +435,18 @@ export function createRuntimeApp(params: {
         keeper,
         challenges,
         scheduler: params.scheduler,
+      }),
+    );
+  }
+  if (params.oracleService) {
+    app.route(
+      "/",
+      createOracleApiRoutes({
+        config,
+        db,
+        rpc: serverRpc,
+        engine,
+        service: params.oracleService,
       }),
     );
   }

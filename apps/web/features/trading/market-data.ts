@@ -70,7 +70,27 @@ export function useMarketEvents() {
       if (timer !== undefined) return;
       timer = window.setTimeout(() => { timer = undefined; refreshTradingData(); }, 5000);
     };
-    for (const event of ["market.created_unfunded", "market.funded_published", "market.trade_confirmed", "market.resolved", "AGENT_VERIFIED", "AGENT_REVOKED", "AGENT_ATTESTATION_ISSUED", "AGENT_ATTESTATION_REFRESHED", "REVOCATION_PROPAGATED"]) {
+    for (const event of [
+      "market.created_unfunded",
+      "market.funded_published",
+      "market.trade_confirmed",
+      "market.resolved",
+      "oracle.vote_confirmed",
+      "oracle.quorum_reached",
+      "oracle.challenge_window_opened",
+      "oracle.challenge_detected",
+      "oracle.appeal_timeout",
+      "oracle.resolution_escalated",
+      "oracle.market_settled",
+      "oracle.challenge_bond_refunded",
+      "oracle.challenge_bond_forfeited",
+      "oracle.redemption_confirmed",
+      "AGENT_VERIFIED",
+      "AGENT_REVOKED",
+      "AGENT_ATTESTATION_ISSUED",
+      "AGENT_ATTESTATION_REFRESHED",
+      "REVOCATION_PROPAGATED",
+    ]) {
       stream.addEventListener(event, queueRefresh);
     }
     return () => { stream.close(); window.clearTimeout(timer); };
@@ -145,11 +165,92 @@ export type MarketDetail = Omit<MarketOverview, "proposal" | "snapshot"> & {
     amountInMicro: string; amountOutMicro: string; executedAtUtc: string; actorClass?: string; agentId?: string | null; feeMicro?: string }>;
 };
 export type MarketOracleState = {
-  status: string; marketRecord: string; settlement: "PENDING" | "VERIFIED" | "MISMATCH"; finalOutcome: OutcomeSide | null;
-  quorum: number; council: string[]; tallies: { yes: number; no: number; unknown: number };
-  proposedOutcome: OutcomeSide | null; proposedAt: string | null; challengeDeadline: string | null;
-  initialVoteDeadline: string | null; appealAuthority: string; appealDeadline: string | null; challengeBondMicro: string;
-  challenge: { address: string; reviewOutcome: string | null; bond: { amountMicro: string; disposition: string; eligible: boolean; claimed: boolean } } | null;
+  status: string;
+  onchainStatus?: string;
+  clockAt?: string | null;
+  marketRecord: string;
+  upstreamMarket?: string;
+  settlement: "PENDING" | "VERIFIED" | "MISMATCH";
+  settledAt?: string | null;
+  finalOutcome: OutcomeSide | null;
+  upstreamOutcome?: OutcomeSide | null;
+  quorum: number;
+  council: string[];
+  tallies: { yes: number; no: number; unknown: number };
+  votes?: Array<{
+    address: string;
+    voter: string;
+    outcome: string | null;
+    evidenceHash: string;
+    submittedAt: string | null;
+  }>;
+  proposedOutcome: OutcomeSide | null;
+  proposedAt: string | null;
+  observationAt?: string | null;
+  challengeDeadline: string | null;
+  initialVoteDeadline: string | null;
+  appealAuthority: string;
+  appealDeadline: string | null;
+  challengeBondMicro: string;
+  challenge: {
+    address: string;
+    challenger?: string;
+    evidenceHash?: string;
+    reviewOutcome: string | null;
+    reviewEvidenceHash?: string | null;
+    bond: {
+      vault?: string;
+      amountMicro: string;
+      disposition: string;
+      beneficiary?: string | null;
+      eligible: boolean;
+      claimed: boolean;
+      claimedAt?: string | null;
+    };
+  } | null;
+};
+
+export type MarketResolutionResponse = {
+  marketId: string;
+  stage: string;
+  lifecycleLabel: string;
+  redemptionAvailable: boolean;
+  oracle: MarketOracleState;
+  persistedResolution: null | {
+    status: string;
+    finalizeTxSignature: string | null;
+    settleTxSignature: string | null;
+  };
+  evidences: Array<{
+    id: string;
+    kind: string;
+    evidenceHash: string;
+    verified: boolean;
+    providerId: string;
+    agentId: string | null;
+    wallet: string | null;
+    normalizedDecimalValue: string | null;
+    observedAtUtc: string;
+  }>;
+  vigilAudit: null | {
+    summary: string;
+    challengeRecommended: boolean;
+    settlementMismatch: boolean;
+    anomalies: string[];
+  };
+};
+
+export type MarketRedemptionResponse = {
+  marketId: string;
+  settlement: "PENDING" | "VERIFIED" | "MISMATCH";
+  winningOutcome: OutcomeSide | null;
+  redemptionAvailable: boolean;
+  walletPosition: null | {
+    wallet: string;
+    yesSharesMicro: string;
+    noSharesMicro: string;
+    claimableMicro: string;
+  };
 };
 export type Quote = {
   side: OutcomeSide; action: TradeAction; amountInMicro: string; expectedOutMicro: string;

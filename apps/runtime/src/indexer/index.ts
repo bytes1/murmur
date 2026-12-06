@@ -29,6 +29,7 @@ const oracleActivity: Record<string, string> = {
   CHALLENGE_BOND_WITHDRAWN: "oracle.challenge_bond_withdrawn",
   CHALLENGE_BOND_REFUNDED: "oracle.challenge_bond_refunded",
   CHALLENGE_BOND_FORFEITED: "oracle.challenge_bond_forfeited",
+  REDEMPTION: "oracle.redemption_confirmed",
 };
 export const indexedMarketWhere = (stage: AppStage) => ({
   ...publicMarketWhere(stage), marketRecordPda: { not: null }, proposal: { selectedMechanism: "AMM" },

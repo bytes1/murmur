@@ -160,8 +160,45 @@ export function createTradingAnalyticsApp(db: MurmurDatabase, runtime: RuntimeCo
           minMicro: quote.minOutMicro.toString(), quotedAtUnix: quote.quotedAtUnix })).catch(() => null) : null;
       return { side, sharesRaw: qty.toString(), costBasis, markValueMicro: mark === null ? null : (qty * BigInt(mark) / 10_000n).toString(), exit };
     }));
+    const lifecycleEvents = await db.prisma.indexedMarketEvent.findMany({
+      where: {
+        marketId: market.id,
+        kind: {
+          in: [
+            "REDEMPTION",
+            "CHALLENGE_BOND_DEPOSITED",
+            "CHALLENGE_BOND_REFUNDED",
+            "CHALLENGE_BOND_FORFEITED",
+          ],
+        },
+      },
+      select: { kind: true, wallet: true, payloadJson: true },
+      take: 50,
+    });
+    const walletStr = wallet.toBase58();
+    const sumPayload = (kind: string, field: string, matchBeneficiary = false) =>
+      lifecycleEvents
+        .filter((ev) => {
+          if (ev.kind !== kind) return false;
+          const p = (ev.payloadJson ?? {}) as Record<string, unknown>;
+          return matchBeneficiary
+            ? p.beneficiary === walletStr || ev.wallet === walletStr
+            : ev.wallet === walletStr;
+        })
+        .reduce((acc, ev) => {
+          const val = ((ev.payloadJson ?? {}) as Record<string, unknown>)[field];
+          return typeof val === "string" && /^\d+$/.test(val) ? acc + BigInt(val) : acc;
+        }, 0n);
+
     return c.json({ marketId: market.id, coverage: indexCoverage, positions: onchain,
-      claimableMicro: observed.claimableMicro.toString(), trades: rows.slice(-12).reverse() }, 200, { "Cache-Control": "private, max-age=10" });
+      claimableMicro: observed.claimableMicro.toString(),
+      settlementAccounting: {
+        settlementPayoutMicro: sumPayload("REDEMPTION", "payoutMicro").toString(),
+        bondDepositedMicro: sumPayload("CHALLENGE_BOND_DEPOSITED", "amountMicro").toString(),
+        bondRefundedMicro: sumPayload("CHALLENGE_BOND_REFUNDED", "amountMicro", true).toString(),
+        bondForfeitedMicro: sumPayload("CHALLENGE_BOND_FORFEITED", "amountMicro").toString(),
+      },
+      trades: rows.slice(-12).reverse() }, 200, { "Cache-Control": "private, max-age=10" });
   });
 
   app.get("/agents/:id/performance", async (c) => {

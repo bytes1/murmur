@@ -46,3 +46,4 @@ export interface EventProvider {
 }
 
 export * from "./providers";
+export * from "./historical";

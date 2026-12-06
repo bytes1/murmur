@@ -34,7 +34,7 @@ export async function readOracleState(rpc: HttpSolanaRpcClient, market: Paramete
   if (!upstreamMatches) throw new Error("ORACLE_UPSTREAM_MARKET_MISMATCH");
   const matchingSettlement = m.settled && upstream.resolved && m.finalOutcome >= 1 && m.finalOutcome <= 2
     && upstream.winningSide === m.finalOutcome && m.upstreamWinningSide === upstream.winningSide;
-  const settlement = matchingSettlement ? "VERIFIED" : m.settled || upstream.resolved ? "MISMATCH" : "PENDING";
+  const settlement = matchingSettlement ? ("VERIFIED" as const) : m.settled || upstream.resolved ? ("MISMATCH" as const) : ("PENDING" as const);
   const status = m.status === "SETTLED" && !matchingSettlement ? "SETTLEMENT_MISMATCH" : deriveOracleChainPhase(m.status, now, m);
 
   const votes = voteAccounts.flatMap((vote, index) => {

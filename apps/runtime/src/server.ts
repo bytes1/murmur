@@ -27,6 +27,12 @@ import { registerMarketWorkflow } from "./workflows/index";
 import { registerMarketIndexer } from "./indexer";
 import { parseTradingConfig } from "./trading/config";
 import { registerAgentTrading } from "./trading/workflow";
+import {
+  createOracleRuntimeService,
+  parseOracleRuntimeConfig,
+  registerOracleRuntime,
+} from "./oracle";
+import { workflowLanguageModel } from "./workflows/research";
 
 export function createRuntimeBootstrapSummary(
   env: Record<string, string | undefined> = process.env,
@@ -103,6 +109,7 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
   const config = parseRuntimeConfig(mergedEnv);
   const workflowConfig = parseWorkflowConfig(mergedEnv);
   const tradingConfig = parseTradingConfig(mergedEnv);
+  const oracleConfig = parseOracleRuntimeConfig(mergedEnv);
   const db = createMurmurDatabase(config.database, {
     onPoolError: (poolKind, err) => {
       console.warn(
@@ -178,6 +185,16 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
     db,
     expectedOrigin: config.allowedOrigin,
   });
+  const oracleService = createOracleRuntimeService({
+    db,
+    runtime: config,
+    config: oracleConfig,
+    boot: bootAssertion,
+    keeper,
+    summaryModel: oracleConfig.aiSummariesEnabled
+      ? workflowLanguageModel(workflowConfig)
+      : null,
+  });
 
   // 4. Start pg-boss on Neon direct connection in isolated pgboss schema
   const scheduler = new MurmurDurableScheduler(config.database);
@@ -197,6 +214,11 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
       finance: createFinancialWorkflow({ db, runtime: config, config: workflowConfig, boot: bootAssertion, keeper }) });
     await registerMarketIndexer(db, config, tradingConfig, scheduler);
     await registerAgentTrading({ db, runtime: config, config: tradingConfig, workflow: workflowConfig, boot: bootAssertion, keeper }, scheduler);
+    await registerOracleRuntime({
+      service: oracleService,
+      scheduler,
+      bootLocked: bootAssertion.mode === "mismatch_locked",
+    });
   } catch {
     await scheduler.stop().catch(() => undefined);
     await db.disconnect();
@@ -213,6 +235,7 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
     keeper,
     challenges,
     scheduler,
+    oracleService,
     probes: {
       async getOrbitFlareStatus() {
         if (Date.now() - lastChainProbeAt > 30_000) {

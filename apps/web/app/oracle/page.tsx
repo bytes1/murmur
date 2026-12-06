@@ -10,6 +10,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { OracleStatusBoard } from "@/features/trading/oracle-status-board";
 
 export default function OracleTribunalPage() {
   const councilAgents = EXECUTION_AGENTS.filter(
@@ -86,10 +87,7 @@ export default function OracleTribunalPage() {
               </span>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground">
-            Active resolutions and disputes: <strong className="text-foreground">0</strong>.
-            No fabricated votes, evidence hashes, or dispute outcomes are displayed.
-          </p>
+          <OracleStatusBoard />
         </CardContent>
       </Card>
     </div>
