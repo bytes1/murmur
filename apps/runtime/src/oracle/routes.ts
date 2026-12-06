@@ -307,7 +307,7 @@ export function createOracleApiRoutes(deps: {
     if (!/^[a-f0-9]{64}$/.test(hash)) {
       return c.json({ error: "Invalid SHA-256 evidence hash." }, 400);
     }
-    const evidence = await getPublicEvidenceByHash(db, hash);
+    const evidence = await getPublicEvidenceByHash(db, hash, config.appStage);
     if (!evidence) return c.json({ error: "Evidence document not found." }, 404);
     return c.json(
       { evidence },

@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AgentIdentityBadge } from "@/features/agents";
+import { ActivityLinks } from "@/features/activity/history";
 import { getCitizenConfigById } from "../config/agent-registry";
 import { getHubById } from "../config/hub-registry";
 import type { RuntimeVillageDataState } from "../hooks/use-runtime-village-data";
@@ -34,6 +35,9 @@ export function CitizenProfilePanel({ runtimeData }: CitizenProfilePanelProps) {
   const citizenSnapshots = useVillageStore((s) => s.citizenSnapshots);
   const setSelectedCitizenId = useVillageStore((s) => s.setSelectedCitizenId);
   const walkToPoint = useVillageStore((s) => s.walkToPoint);
+  const followedCitizenId = useVillageStore((s) => s.followedCitizenId);
+  const follow = useVillageStore((s) => s.setFollowedCitizenId);
+  const viewMode = useVillageStore((s) => s.viewMode);
 
   if (!selectedCitizenId) return null;
 
@@ -45,6 +49,7 @@ export function CitizenProfilePanel({ runtimeData }: CitizenProfilePanelProps) {
   const homeHub = getHubById(citizen.homeHubId);
   const currentHub = pose ? getHubById(pose.currentHubId) : homeHub;
   const isExecution = citizen.kind === "execution_agent";
+  const latestActivity = runtimeData.recentActivity.find((event) => event.agentId === citizen.id);
 
   const handleWalkToCitizen = () => {
     const livePos = villageFrameState.citizens.get(citizen.id);
@@ -181,7 +186,10 @@ export function CitizenProfilePanel({ runtimeData }: CitizenProfilePanelProps) {
         )}
       </div>
 
-      <div className="mt-3.5 flex items-center gap-2">
+      {latestActivity && <div className="mt-2 space-y-1 rounded border border-slate-700 p-2 text-xs text-slate-200">
+        <p>Last recorded activity · {latestActivity.summary} · {latestActivity.status}</p><ActivityLinks item={latestActivity} />
+      </div>}
+      <div className="mt-3.5 flex flex-wrap items-center gap-2">
         <Button
           type="button"
           variant="outline"
@@ -192,8 +200,11 @@ export function CitizenProfilePanel({ runtimeData }: CitizenProfilePanelProps) {
           <Footprints className="h-3.5 w-3.5" />
           Walk to {citizen.name}
         </Button>
+        {viewMode === "3d" && <Button variant="outline" size="sm" onClick={() => follow(followedCitizenId === citizen.id ? null : citizen.id)}>
+          {followedCitizenId === citizen.id ? "Stop following" : `Follow ${citizen.name}`}
+        </Button>}
         <Link
-          href="/agents"
+          href={`/agents#agent-${citizen.id}`}
           className="inline-flex h-7 items-center justify-center gap-1 rounded-lg bg-cyan-500/20 px-3 text-xs font-medium text-cyan-200 ring-1 ring-cyan-500/40 transition hover:bg-cyan-500/30"
         >
           Agent Embassy

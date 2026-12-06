@@ -124,6 +124,8 @@ export function VillageHUD({ runtimeData, containerRef }: VillageHUDProps) {
   const setViewMode = useVillageStore((s) => s.setViewMode);
   const setSettingsOpen = useVillageStore((s) => s.setSettingsOpen);
   const setControlsHelpOpen = useVillageStore((s) => s.setControlsHelpOpen);
+  const followedCitizenId = useVillageStore((s) => s.followedCitizenId);
+  const stopFollowing = useVillageStore((s) => s.setFollowedCitizenId);
   const setActivityPanelOpen = useVillageStore((s) => s.setActivityPanelOpen);
   const setDistrictDrawerOpen = useVillageStore((s) => s.setDistrictDrawerOpen);
   const fastTravelToHub = useVillageStore((s) => s.fastTravelToHub);
@@ -248,6 +250,10 @@ export function VillageHUD({ runtimeData, containerRef }: VillageHUDProps) {
 
         {/* Top-Right HUD Controls */}
         <div className="pointer-events-auto flex shrink-0 flex-wrap items-center justify-end gap-1 sm:gap-1.5">
+          {followedCitizenId && <Button variant="outline" size="xs" onClick={() => stopFollowing(null)}>Stop following</Button>}
+          <span role="status" className="rounded border bg-background/90 px-2 py-1 text-[10px]">
+            {runtimeData.status === "connected" ? "Live" : runtimeData.status === "offline" ? "Offline" : "Connecting"}
+          </span>
           <Button
             type="button"
             variant="outline"

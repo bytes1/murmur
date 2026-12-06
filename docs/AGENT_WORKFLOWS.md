@@ -51,3 +51,6 @@ Use the committed rules and `/api/markets/<id>/oracle` for authoritative deadlin
 - **Vigil & Settlement Keeper:** Vigil (`vigil`, non-signing) audits proposals, evidence hashes, deadlines, and upstream settlement agreement without spending funds. The Settlement Keeper reconciles confirmed chain state, executes permissionless `escalate_expired` on due appeal/no-quorum timeouts, executes permissionless atomic PDA `finalize_resolution` into PREDICT, halts immediately on `SETTLEMENT_MISMATCH`, and triggers fixed-destination `claim_challenge_bond` recovery.
 - **Agent winning redemption:** Bull and Bear automatically scan verified settled markets and submit idempotent `buildPredictClaimWinningsInstructions` recovery (`agent:redeem:{agentId}:{marketId}`), preserved separately from speculative trading limits.
 - See [oracle runtime runbook](ORACLE_RUNTIME.md) and [release readiness](RELEASE_READINESS.md).
+## Part 12 observation
+
+Use `/api/activity` for persisted workflow phases, `/api/events` for replay and `/api/research/reports` for stage-scoped source and published market context. User interfaces treat prepared actions as workflow activity and verified receipts as confirmed activity. [Live village](LIVE_VILLAGE.md)

@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { ArrowUpRight, ShieldAlert, CheckCircle2, Scale } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   explorer,
-  tradingEnv,
   useTradingClock,
   useTradingQuery,
   type MarketOracleState,
@@ -13,7 +13,7 @@ import {
   type MarketResolutionResponse,
 } from "./market-data";
 import { TransactionStatus, units } from "./trade-panel";
-import { useWallet } from "./wallet-provider";
+import { useWallet, useWalletFunds } from "./wallet-provider";
 
 const formatDate = (iso: string) => new Date(iso).toLocaleString();
 
@@ -38,6 +38,7 @@ function formatLifecycleLabel(label: string): string {
     case "FINALIZED":
       return "Finalized · Awaiting upstream settlement";
     case "SETTLED":
+      return "Settled";
     case "REDEMPTION_AVAILABLE":
       return "Settled · Redemption available";
     case "SETTLEMENT_MISMATCH":
@@ -55,9 +56,10 @@ export function OracleLifecyclePanel({
   fallbackOracle?: MarketOracleState | null;
 }) {
   const { connection, execute, busy } = useWallet();
+  const walletFunds = useWalletFunds();
   const walletAddress = connection?.account.address ?? null;
   const devnet = connection?.account.chains.includes("solana:devnet") ?? false;
-  const now = useTradingClock(5_000);
+  const now = useTradingClock(1_000);
 
   const resolutionQuery = useTradingQuery<MarketResolutionResponse>(
     `/api/markets/${encodeURIComponent(marketId)}/resolution`,
@@ -85,11 +87,18 @@ export function OracleLifecyclePanel({
   const challengeDeadlineMs = oracle.challengeDeadline
     ? Date.parse(oracle.challengeDeadline)
     : 0;
+  const chainSample = oracle.clockAt ? Date.parse(oracle.clockAt) : NaN;
+  const chainNow = Number.isFinite(chainSample) && resolutionQuery.receivedAt ? chainSample + Math.max(0, now - resolutionQuery.receivedAt) : null;
+  const countdown = (deadline: string) => {
+    if (chainNow === null) return null;
+    const seconds = Math.max(0, Math.ceil((Date.parse(deadline) - chainNow) / 1000));
+    return seconds === 0 ? "Deadline reached" : `${Math.floor(seconds / 60)}m ${seconds % 60}s remaining`;
+  };
   const challengeOpen =
     onchainStatus === "PROPOSED" &&
     !oracle.challenge &&
     challengeDeadlineMs > 0 &&
-    (now === 0 || now < challengeDeadlineMs);
+    chainNow !== null && chainNow < challengeDeadlineMs;
 
   const isAppealReviewer =
     Boolean(walletAddress) && walletAddress === oracle.appealAuthority;
@@ -107,8 +116,8 @@ export function OracleLifecyclePanel({
     oracle.settlement === "VERIFIED" &&
     Boolean(walletAddress) &&
     claimableMicro > 0n;
+  const availableBondFunds = walletFunds.data?.collateralMicro;
 
-  const evidenceBaseUrl = tradingEnv.runtimeUrl.replace(/\/+$/, "");
 
   return (
     <section className="space-y-3 rounded-md border bg-trading-surface p-3.5">
@@ -126,7 +135,7 @@ export function OracleLifecyclePanel({
                 : "border-border bg-background/60 text-muted-foreground"
           }`}
         >
-          {formatLifecycleLabel(lifecycleLabel)}
+          {formatLifecycleLabel(lifecycleLabel === "REDEMPTION_AVAILABLE" && !canRedeem ? "SETTLED" : lifecycleLabel)}
         </span>
       </div>
 
@@ -176,13 +185,13 @@ export function OracleLifecyclePanel({
         {oracle.challengeDeadline && (
           <div>
             <dt className="text-muted-foreground">Challenge deadline</dt>
-            <dd className="mt-0.5">{formatDate(oracle.challengeDeadline)}</dd>
+            <dd className="mt-0.5">{formatDate(oracle.challengeDeadline)}{countdown(oracle.challengeDeadline) && ` · ${countdown(oracle.challengeDeadline)}`}</dd>
           </div>
         )}
         {oracle.appealDeadline && (
           <div>
             <dt className="text-muted-foreground">Appeal deadline</dt>
-            <dd className="mt-0.5">{formatDate(oracle.appealDeadline)}</dd>
+            <dd className="mt-0.5">{formatDate(oracle.appealDeadline)}{countdown(oracle.appealDeadline) && ` · ${countdown(oracle.appealDeadline)}`}</dd>
           </div>
         )}
       </dl>
@@ -214,15 +223,13 @@ export function OracleLifecyclePanel({
                 {ev.providerId}
                 {ev.normalizedDecimalValue ? ` (${ev.normalizedDecimalValue})` : ""}
               </span>
-              <a
-                href={`${evidenceBaseUrl}/api/evidence/${ev.evidenceHash}`}
-                target="_blank"
-                rel="noreferrer"
+              <Link
+                href={`/oracle/evidence/${ev.evidenceHash}`}
                 className="inline-flex items-center gap-1 font-mono text-[11px] text-primary hover:underline"
               >
                 {ev.evidenceHash.slice(0, 12)}… ({ev.verified ? "verified" : "unverified"})
                 <ArrowUpRight className="size-3" />
-              </a>
+              </Link>
             </div>
           ))}
         </div>
@@ -277,6 +284,7 @@ export function OracleLifecyclePanel({
           </p>
           <textarea
             rows={2}
+            aria-label="Challenge explanation"
             value={explanation}
             onChange={(e) => setExplanation(e.target.value)}
             placeholder="Explain why the proposed outcome contradicts the committed rules and observation (min 12 chars)…"
@@ -284,6 +292,7 @@ export function OracleLifecyclePanel({
           />
           <input
             type="url"
+            aria-label="Public evidence link"
             value={sourceUrl}
             onChange={(e) => setSourceUrl(e.target.value)}
             placeholder="Optional public HTTPS evidence reference URL"
@@ -296,6 +305,7 @@ export function OracleLifecyclePanel({
               busy ||
               !walletAddress ||
               !devnet ||
+              (availableBondFunds !== undefined && BigInt(availableBondFunds) < BigInt(oracle.challengeBondMicro)) ||
               explanation.trim().length < 12
             }
             onClick={() =>
@@ -311,6 +321,7 @@ export function OracleLifecyclePanel({
               ? `Sign & Escrow ${units(oracle.challengeBondMicro)} mUSDC Challenge`
               : "Connect Solana Devnet Wallet to Challenge"}
           </Button>
+          {walletAddress && <p className="text-muted-foreground">{availableBondFunds === undefined ? "Wallet balance unavailable" : `Wallet balance ${units(availableBondFunds)} mUSDC`}</p>}
         </div>
       )}
 

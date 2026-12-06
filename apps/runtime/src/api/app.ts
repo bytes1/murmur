@@ -17,6 +17,7 @@ import {
   HttpSolanaRpcClient,
   MURMUR_PROGRAM_ID,
   PREDICT_DEVNET_CONFIG,
+  decodeBase64ToBytes, decodeProtocolConfigAccount, decodeSplTokenAccountAmount, deriveProtocolConfigPda,
 } from "@murmur/solana/client";
 import type { BootAssertionResult } from "../agents/boot-assertions";
 import { createVerificationChallengeService, type VerificationChallengeService } from "../agents/challenges";
@@ -640,8 +641,54 @@ export function createRuntimeApp(params: {
       return c.json({ events });
     }
 
-    const events = await readRecentPublicActivityEvents(db.prisma, limitParam, config.appStage);
-    return c.json({ events });
+    const agentId = c.req.query("agentId");
+    const marketId = c.req.query("marketId");
+    if ([agentId, marketId].some((id) => id !== undefined && !/^[a-zA-Z0-9_-]{1,100}$/.test(id))) return c.json({ error: "Invalid activity scope." }, 400);
+    const events = await readRecentPublicActivityEvents(db.prisma, limitParam, config.appStage, { agentId, marketId });
+    return c.json({ events, watermark: events[0]?.sequence ?? "0", stage: config.appStage });
+  });
+
+  app.get("/api/tribunal/cases", async (c) => {
+    const cursor = c.req.query("cursor");
+    if (cursor && !/^[a-zA-Z0-9_-]{1,80}$/.test(cursor)) return c.json({ error: "Invalid case cursor." }, 400);
+    const rows = await db.prisma.market.findMany({ where: { ...publicMarketWhere(config.appStage), marketRecordPda: { not: null },
+      ...(cursor ? { id: { gt: cursor } } : {}) }, orderBy: { id: "asc" }, take: 7,
+      include: { proposal: { select: { canonicalRulesText: true, resolutionRulesJson: true, selectedMechanism: true } } } });
+    const cases = [];
+    for (let index = 0; index < Math.min(rows.length, 6); index += 3) {
+      cases.push(...await Promise.all(rows.slice(index, Math.min(index + 3, 6)).map(async (row) => {
+        const oracle = await readOracleState(serverRpc, row).catch(() => null);
+        return { id: row.id, title: row.title, category: row.category, status: oracle?.status ?? null,
+          proposedOutcome: oracle?.proposedOutcome ?? null, finalOutcome: oracle?.settlement === "VERIFIED" ? oracle.finalOutcome : null,
+          challengeDeadline: oracle?.challengeDeadline ?? null };
+      })));
+    }
+    return c.json({ cases, nextCursor: rows.length > 6 ? rows[5]!.id : null }, 200, { "Cache-Control": "public, max-age=10" });
+  });
+
+  app.get("/api/research/reports", async (c) => {
+    const history = await readRecentPublicActivityEvents(db.prisma, 100, config.appStage);
+    const ids = [...new Set(history.flatMap((event) => typeof event.payload.sourceEventId === "string" ? [event.payload.sourceEventId] : []))].slice(0, 20);
+    const reports = ids.length ? await db.prisma.sourceEvent.findMany({ where: { id: { in: ids } }, orderBy: { createdAt: "desc" },
+      select: { id: true, title: true, category: true, providerId: true, observationAtUtc: true, rawPayloadSha256: true,
+        proposals: { where: { market: publicMarketWhere(config.appStage) }, select: { title: true, status: true, market: { select: { id: true } } }, take: 5 } } }) : [];
+    return c.json({ reports: reports.map((report) => ({ ...report, workflow: history.find((event) => event.payload.sourceEventId === report.id)?.type ?? null })) });
+  });
+
+  app.get("/api/treasury/overview", async (c) => {
+    try {
+      const { value } = await serverRpc.getAccountInfoBase64(deriveProtocolConfigPda()[0].toBase58());
+      if (value?.owner !== MURMUR_PROGRAM_ID) return c.json({ treasury: null });
+      const protocol = decodeProtocolConfigAccount(decodeBase64ToBytes(value.data[0]));
+      if (protocol.collateralMint.toBase58() !== PREDICT_DEVNET_CONFIG.collateralMint || protocol.tokenProgram.toBase58() !== PREDICT_DEVNET_CONFIG.tokenProgramId) throw new Error("Unexpected treasury program.");
+      const wallet = protocol.treasuryWallet.toBase58();
+      const [lamports, { value: token }] = await Promise.all([serverRpc.getBalance(wallet), serverRpc.getAccountInfoBase64(protocol.treasuryCollateralAta.toBase58())]);
+      const raw = token ? decodeBase64ToBytes(token.data[0]) : null;
+      if (token && (token.owner !== PREDICT_DEVNET_CONFIG.tokenProgramId || !raw || raw.length !== 165 ||
+        !raw.subarray(0, 32).every((byte, i) => byte === protocol.collateralMint.toBytes()[i]) ||
+        !raw.subarray(32, 64).every((byte, i) => byte === protocol.treasuryWallet.toBytes()[i]))) throw new Error("Invalid treasury token account.");
+      return c.json({ treasury: { wallet, solLamports: String(lamports), collateralMicro: raw ? decodeSplTokenAccountAmount(raw).toString() : "0" } }, 200, { "Cache-Control": "public, max-age=10" });
+    } catch { return c.json({ error: "Treasury balances unavailable." }, 503); }
   });
 
   app.get("/api/events", (c) => {

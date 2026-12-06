@@ -95,7 +95,8 @@ export function MarketDetail({ id, initialTrade }: { id: string; initialTrade?: 
             <a href={explorer(`address/${market.chainAddress}`)} target="_blank" rel="noreferrer" className="mt-3 flex w-fit items-center gap-1 text-xs text-primary">Market on Solana Explorer <ArrowUpRight className="size-3" /></a>
           </section>
           {market.marketRecordPda && (
-            <OracleLifecyclePanel marketId={market.id} fallbackOracle={oracle ?? null} />
+            <><OracleLifecyclePanel marketId={market.id} fallbackOracle={oracle ?? null} />
+              <Link className="text-sm text-primary" href={`/oracle/${market.id}`}>Open Tribunal case</Link></>
           )}
           <details className="rounded-md border bg-trading-surface p-3.5">
             <summary className="cursor-pointer text-sm font-semibold">Resolution rules</summary>

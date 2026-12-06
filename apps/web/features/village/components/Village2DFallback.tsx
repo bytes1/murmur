@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowRight, Compass, Cpu, Shield, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ActivityHistory } from "@/features/activity/history";
 import {
   VILLAGE_EXECUTION_AGENTS,
   VILLAGE_SUPPORTING_SERVICES,
@@ -255,6 +256,7 @@ export function Village2DFallback({
             </div>
           </div>
         ) : null}
+        {!compact && <ActivityHistory title="Village activity" />}
       </div>
     </div>
   );

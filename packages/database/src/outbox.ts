@@ -13,6 +13,19 @@ const FORBIDDEN_PAYLOAD_KEYS = [
   "token",
 ];
 
+const PUBLIC_EVENT_FIELDS = new Set([
+  "status", "reason", "category", "providerId", "sourceEventId", "proposalId", "workflowId", "decisionId", "marketId", "title",
+  "outcome", "evidenceHash", "rulesHash", "direction", "actorClass", "yesPriceBps", "slot", "occurredAtUtc", "stage",
+  "challengeDeadline", "appealDeadline", "wallet", "beneficiary", "amountMicro", "instructionIndex", "innerInstructionIndex",
+]);
+
+function publicReadPayload(input: Record<string, unknown>) {
+  return Object.fromEntries(Object.entries(input).filter(([key, value]) => PUBLIC_EVENT_FIELDS.has(key) && (
+    typeof value === "boolean" || typeof value === "number" && Number.isFinite(value) ||
+    typeof value === "string" && value.length <= 240 && !/https?:\/\/|[\r\n]|(?:secret|apikey|password|bearer)\s*[:=]/i.test(value)
+  )));
+}
+
 export interface PublicActivityEventDTO {
   readonly sequence: string;
   readonly eventId: string;
@@ -73,7 +86,7 @@ function toPublicDTO(row: {
     marketId: row.marketId,
     txSignature: row.txSignature,
     stage: row.stage,
-    payload: payloadObj,
+    payload: publicReadPayload(payloadObj),
     createdAtUtc: row.createdAt.toISOString(),
   };
 }
@@ -131,11 +144,12 @@ export async function readRecentPublicActivityEvents(
   prisma: PrismaClient,
   limit = 50,
   stage?: "qa" | "public",
+  scope?: { marketId?: string; agentId?: string },
 ): Promise<PublicActivityEventDTO[]> {
   const boundedLimit = Math.max(1, Math.min(200, limit));
   const rows = await withNeonRetry(() =>
     prisma.activityEvent.findMany({
-      where: stage ? { stage } : undefined,
+      where: { ...(stage ? { stage } : {}), ...scope },
       orderBy: { sequence: "desc" },
       take: boundedLimit,
     }),

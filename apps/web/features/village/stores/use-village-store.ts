@@ -9,6 +9,7 @@ import {
   WORLD_CONFIG,
 } from "../config/world-config";
 import { resolveWorldCollisions } from "../navigation/nav-graph";
+import { shouldReplaceCommand } from "../activity/router";
 import type {
   CitizenRuntimePose,
   GraphicsPreset,
@@ -184,6 +185,8 @@ export interface VillageStoreState {
   selectedHubId: string | null;
   /** Citizen currently inspected in CitizenProfilePanel. */
   selectedCitizenId: string | null;
+  followedCitizenId: string | null;
+  setFollowedCitizenId: (id: string | null) => void;
   /** Optional target destination shown on minimap & ground ring. */
   activeDestination: Vector2Tuple | null;
   /** Coarse citizen snapshots for minimap dots & activity list. */
@@ -401,12 +404,15 @@ export const useVillageStore = create<VillageStoreState>((set, get) => ({
   },
 
   dispatchLiveCitizenCommand: (command) =>
-    set((state) => ({
+    set((state) => !shouldReplaceCommand(state.liveCitizenCommands[command.agentId], command, Date.now()) ? state : ({
       liveCitizenCommands: {
         ...state.liveCitizenCommands,
         [command.agentId]: command,
       },
     })),
+
+  followedCitizenId: null,
+  setFollowedCitizenId: (followedCitizenId) => set({ followedCitizenId }),
 
   clearExpiredCitizenCommands: (nowMs) =>
     set((state) => {

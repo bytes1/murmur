@@ -1,6 +1,7 @@
 "use client";
 
 import { Activity, Cpu, Radio, Shield, X } from "lucide-react";
+import { ActivityLinks } from "@/features/activity/history";
 import { Badge } from "@/components/ui/badge";
 import { AgentIdentityBadge } from "@/features/agents";
 import {
@@ -69,13 +70,13 @@ export function ActivityPanel({ runtimeData }: ActivityPanelProps) {
             >
               {runtimeData.status === "connected"
                 ? `Live · ${runtimeData.config?.runtimeStage ?? "qa"}`
-                : "Offline · Ambient Patrol"}
+                : runtimeData.status === "recovering" ? "Reconnecting" : runtimeData.status === "loading" ? "Connecting" : "Offline · Ambient patrol"}
             </Badge>
           </div>
           <p className="mt-1 text-[10px] leading-relaxed text-slate-400">
             {runtimeData.status === "connected"
-              ? "Connected to live runtime. Real-time autonomous events appear here when execution is active."
-              : "Citizens follow ambient village routes when live event streaming is offline. Zero fabricated trades or votes."}
+              ? "Recorded runtime activity appears here as it arrives."
+              : "Showing any previously received activity. Citizens can still follow ambient routes."}
           </p>
         </div>
 
@@ -98,6 +99,7 @@ export function ActivityPanel({ runtimeData }: ActivityPanelProps) {
                 <button
                   key={agent.id}
                   type="button"
+                  aria-label={`Inspect ${agent.name}`}
                   onClick={() => setSelectedCitizenId(agent.id)}
                   className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-800/90 bg-slate-900/60 px-2.5 py-1.5 text-left transition hover:border-emerald-500/50 hover:bg-slate-900"
                 >
@@ -157,6 +159,7 @@ export function ActivityPanel({ runtimeData }: ActivityPanelProps) {
                 <button
                   key={svc.id}
                   type="button"
+                  aria-label={`Inspect ${svc.name}`}
                   onClick={() => setSelectedCitizenId(svc.id)}
                   className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-800/70 bg-slate-900/40 px-2.5 py-1.5 text-left transition hover:border-slate-600 hover:bg-slate-900/80"
                 >
@@ -204,7 +207,7 @@ export function ActivityPanel({ runtimeData }: ActivityPanelProps) {
                   >
                     <div className="flex items-center justify-between gap-1 font-mono text-[9px] text-slate-500">
                       <span className="truncate">{item.type}</span>
-                      <span>#{item.seq}</span>
+                      <span>{item.status} · #{item.sequence}</span>
                     </div>
                     {actor ? (
                       <div className="mt-1 flex items-center gap-1.5">
@@ -224,6 +227,7 @@ export function ActivityPanel({ runtimeData }: ActivityPanelProps) {
                       </div>
                     ) : null}
                     <p className="mt-0.5 text-slate-300">{item.summary}</p>
+                    <ActivityLinks item={item} />
                   </div>
                 );
               })}

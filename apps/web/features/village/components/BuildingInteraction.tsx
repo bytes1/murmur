@@ -46,6 +46,7 @@ export function BuildingInteraction({
   const setSelectedCitizenId = useVillageStore((s) => s.setSelectedCitizenId);
   const fastTravelToHub = useVillageStore((s) => s.fastTravelToHub);
   const walkToPoint = useVillageStore((s) => s.walkToPoint);
+  const commands = useVillageStore((s) => s.liveCitizenCommands);
 
   const selectedHub = selectedHubId ? getHubById(selectedHubId) : null;
   const nearbyHub = nearbyHubId ? getHubById(nearbyHubId) : null;
@@ -95,6 +96,7 @@ export function BuildingInteraction({
   if (selectedHub) {
     const liveCount =
       runtimeData.activeMarketCountByCategory[selectedHub.category] ?? 0;
+    const activeCitizens = Object.values(commands).filter((command) => command.targetHubId === selectedHub.id);
 
     return (
       <div className="pointer-events-auto w-full max-w-xs rounded-xl border border-slate-700/80 bg-[#08101c]/92 p-3 shadow-2xl backdrop-blur-md motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
@@ -118,6 +120,7 @@ export function BuildingInteraction({
             {selectedHub.isMarketHub && runtimeData.status === "connected" && (
               <p className="text-xs text-slate-300">{liveCount} active markets</p>
             )}
+            {activeCitizens.length > 0 && <p className="text-xs text-emerald-200">{activeCitizens.length} citizens with live activity</p>}
           </div>
           <button
             type="button"

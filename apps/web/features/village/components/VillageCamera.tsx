@@ -128,8 +128,10 @@ export function VillageCamera({ compact, reducedMotion }: VillageCameraProps) {
       ? previewOrbit.current.distance
       : villageFrameState.cameraDistance;
     const panorama = THREE.MathUtils.smoothstep(zoom, 35, 64);
-    const focusX = (compact ? 0 : villageFrameState.playerX) * (1 - panorama * 0.65);
-    const focusZ = (compact ? 0 : villageFrameState.playerZ) * (1 - panorama * 0.78) - panorama * 1.8;
+    const followed = useVillageStore.getState().followedCitizenId;
+    const citizen = !compact && followed ? villageFrameState.citizens.get(followed) : null;
+    const focusX = (compact ? 0 : citizen?.x ?? villageFrameState.playerX) * (1 - panorama * 0.65);
+    const focusZ = (compact ? 0 : citizen?.z ?? villageFrameState.playerZ) * (1 - panorama * 0.78) - panorama * 1.8;
     const distance = zoom * (1 + panorama * Math.max(0, 1 - size.width / size.height) * 0.38);
     const yaw = compact ? previewOrbit.current.yaw : villageFrameState.cameraYaw;
     const pitch = WORLD_CONFIG.camera.elevationAngle - (1 - panorama) * 0.17;

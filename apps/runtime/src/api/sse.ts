@@ -1,13 +1,13 @@
 import type { PrismaClient, PublicActivityEventDTO } from "@murmur/database";
-import { readPublicActivityEventsAfter } from "@murmur/database";
+import { readPublicActivityEventsAfter, readRecentPublicActivityEvents } from "@murmur/database";
 
 export function parseEventCursor(
   lastEventIdHeader: string | undefined,
   cursorQuery: string | undefined,
 ): bigint {
   const raw = (lastEventIdHeader?.trim() || cursorQuery?.trim() || "0").trim();
-  if (!/^(0|[1-9][0-9]*)$/.test(raw)) {
-    throw new Error(`Invalid event cursor "${raw}". Expected unsigned integer sequence.`);
+  if (!/^(0|[1-9][0-9]{0,18})$/.test(raw) || BigInt(raw) > 9_223_372_036_854_775_807n) {
+    throw new Error("Invalid event cursor. Expected unsigned integer sequence.");
   }
   return BigInt(raw);
 }
@@ -47,9 +47,14 @@ export function createPublicActivitySseStream(params: {
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let polling = false;
+  let caughtUp = false;
+  let lastOverlapAt = Date.now();
+  const emitted = new Set<string>();
+  let onAbort: (() => void) | undefined;
 
   const cleanup = () => {
     closed = true;
+    if (onAbort) params.signal.removeEventListener("abort", onAbort);
     if (pollTimer) {
       clearInterval(pollTimer);
       pollTimer = null;
@@ -70,9 +75,15 @@ export function createPublicActivitySseStream(params: {
           cleanup();
         }
       };
+      const sendEvent = (event: PublicActivityEventDTO) => {
+        if (emitted.has(event.eventId)) return;
+        emitted.add(event.eventId);
+        if (emitted.size > 500) emitted.delete(emitted.values().next().value!);
+        enqueueText(formatSseFrame(event));
+      };
 
       const flushNewEvents = async () => {
-        if (closed || polling) return;
+        if (closed || polling || (controller.desiredSize ?? 0) < 0) return;
         polling = true;
         try {
           // Replay in bounded chunks until caught up with durable Neon outbox
@@ -83,31 +94,46 @@ export function createPublicActivitySseStream(params: {
               maxBatchSize,
               params.stage,
             );
-            if (events.length === 0) break;
+            if (events.length === 0) {
+              if (!caughtUp) { caughtUp = true; enqueueText(": caught_up\n\n"); }
+              break;
+            }
             for (const ev of events) {
-              enqueueText(formatSseFrame(ev));
+              sendEvent(ev);
               const seq = BigInt(ev.sequence);
               if (seq > cursor) {
                 cursor = seq;
               }
             }
-            if (events.length < maxBatchSize) break;
+            if (events.length < maxBatchSize) {
+              if (!caughtUp) { caughtUp = true; enqueueText(": caught_up\n\n"); }
+              break;
+            }
+          }
+          // Sequence allocation can precede commit. Re-read a short overlap to recover late commits.
+          if (caughtUp && !closed && Date.now() - lastOverlapAt >= 20_000) {
+            lastOverlapAt = Date.now();
+            const recent = await readRecentPublicActivityEvents(params.prisma, maxBatchSize, params.stage);
+            for (const event of recent.reverse()) if (BigInt(event.sequence) <= cursor) sendEvent(event);
           }
         } catch {
-          enqueueText(": transient_poll_error\n\n");
+          cleanup();
+          try { controller.close(); } catch { /* consumer already cancelled */ }
         } finally {
           polling = false;
         }
       };
 
-      params.signal.addEventListener("abort", () => {
+      onAbort = () => {
         cleanup();
         try {
           controller.close();
         } catch {
           // already closed
         }
-      });
+      };
+      if (params.signal.aborted) { onAbort(); return; }
+      params.signal.addEventListener("abort", onAbort, { once: true });
 
       enqueueText(`retry: 3000\n: connected cursor=${cursor.toString(10)}\n\n`);
       await flushNewEvents();
@@ -118,7 +144,7 @@ export function createPublicActivitySseStream(params: {
         }, pollIntervalMs);
 
         heartbeatTimer = setInterval(() => {
-          enqueueText(`: heartbeat ${new Date().toISOString()}\n\n`);
+          if ((controller.desiredSize ?? 0) >= 0) enqueueText(`: heartbeat ${new Date().toISOString()}\n\n`);
         }, heartbeatIntervalMs);
       }
     },

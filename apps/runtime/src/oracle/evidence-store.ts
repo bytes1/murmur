@@ -264,10 +264,11 @@ export async function persistReviewEvidence(params: {
 export async function getPublicEvidenceByHash(
   db: MurmurDatabase,
   hashHex: string,
+  stage?: "qa" | "public",
 ) {
   if (!/^[a-f0-9]{64}$/.test(hashHex)) return null;
   const row = await db.prisma.evidence.findFirst({
-    where: { rawBytesSha256: hashHex },
+    where: { rawBytesSha256: hashHex, ...(stage ? { market: { stage, isSmokeTest: false, publishedAt: { not: null } } } : {}) },
     orderBy: { createdAt: "asc" },
   });
   if (!row) return null;

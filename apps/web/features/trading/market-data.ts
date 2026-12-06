@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { AppStage } from "@murmur/core";
 import type { OutcomeSide, TradeAction } from "@murmur/market-engine";
 import { getPublicEnv } from "@/lib/env";
+import { listenToActivity } from "@/features/activity/stream";
 
 export const tradingEnv = getPublicEnv();
 const runtime = tradingEnv.runtimeUrl.replace(/\/+$/, "");
@@ -26,7 +27,7 @@ export async function tradingRequest<T>(path: string, body?: unknown, signal?: A
   return data as T;
 }
 
-type Snapshot<T> = { data?: T; error?: string; loading: boolean };
+type Snapshot<T> = { data?: T; error?: string; loading: boolean; receivedAt?: number };
 const idle: Snapshot<never> = { loading: true };
 const entries = new Map<string, {
   value: Snapshot<unknown>; subscribers: Set<() => void>; request?: Promise<void>; updatedAt: number;
@@ -45,8 +46,8 @@ async function load(path: string) {
   const entry = getEntry(path);
   if (entry.request) return entry.request;
   entry.request = tradingRequest(path).then(
-    (data) => { entry.value = { data, loading: false }; },
-    (error: Error) => { entry.value = { data: entry.value.data, error: error instanceof ApiError ? error.message : "Unable to reach the devnet runtime.", loading: false }; },
+    (data) => { entry.value = { data, loading: false, receivedAt: Date.now() }; },
+    (error: Error) => { entry.value = { data: entry.value.data, receivedAt: entry.value.receivedAt, error: error instanceof ApiError ? error.message : "Unable to reach the devnet runtime.", loading: false }; },
   ).finally(() => {
     entry.updatedAt = Date.now();
     entry.request = undefined;
@@ -65,35 +66,11 @@ export function refreshTradingData() {
 export function useMarketEvents() {
   useEffect(() => {
     let timer: number | undefined;
-    const stream = new EventSource(`${runtime}/api/events`);
-    const queueRefresh = () => {
-      if (timer !== undefined) return;
+    const unsubscribe = listenToActivity((events, live) => {
+      if ((!live && events.length === 0) || timer !== undefined) return;
       timer = window.setTimeout(() => { timer = undefined; refreshTradingData(); }, 5000);
-    };
-    for (const event of [
-      "market.created_unfunded",
-      "market.funded_published",
-      "market.trade_confirmed",
-      "market.resolved",
-      "oracle.vote_confirmed",
-      "oracle.quorum_reached",
-      "oracle.challenge_window_opened",
-      "oracle.challenge_detected",
-      "oracle.appeal_timeout",
-      "oracle.resolution_escalated",
-      "oracle.market_settled",
-      "oracle.challenge_bond_refunded",
-      "oracle.challenge_bond_forfeited",
-      "oracle.redemption_confirmed",
-      "AGENT_VERIFIED",
-      "AGENT_REVOKED",
-      "AGENT_ATTESTATION_ISSUED",
-      "AGENT_ATTESTATION_REFRESHED",
-      "REVOCATION_PROPAGATED",
-    ]) {
-      stream.addEventListener(event, queueRefresh);
-    }
-    return () => { stream.close(); window.clearTimeout(timer); };
+    });
+    return () => { unsubscribe(); window.clearTimeout(timer); };
   }, []);
 }
 

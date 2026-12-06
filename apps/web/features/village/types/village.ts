@@ -110,15 +110,7 @@ export interface RuntimeConfigSnapshot {
   readonly predictProgramId: string | null;
 }
 
-export interface RuntimeActivityItem {
-  readonly id: string;
-  readonly seq: number;
-  readonly type: string;
-  readonly agentId: string | null;
-  readonly hubId: string | null;
-  readonly summary: string;
-  readonly createdAt: string;
-}
+export type RuntimeActivityItem = import("../../activity/activity").Activity;
 
 /**
  * Typed live event contract consumed by AgentController.
@@ -132,6 +124,8 @@ export interface VillageCitizenEventCommand {
   readonly activityLabel: string;
   readonly kind: "create" | "fund" | "trade" | "vote" | "research" | "verify" | "audit";
   readonly expiresAtMs: number;
+  readonly sequence: string;
+  readonly priority: number;
 }
 
 export type GraphicsPreset = "low" | "medium" | "high";

@@ -11,6 +11,8 @@ import { useRuntimeVillageData } from "../hooks/use-runtime-village-data";
 import { useVillageStore } from "../stores/use-village-store";
 import { Village2DFallback } from "./Village2DFallback";
 import { VillageHUD } from "./VillageHUD";
+import { WelcomeGuide } from "./WelcomeGuide";
+import { ActivityNotice } from "@/features/activity/notice";
 
 const VillageCanvas = dynamic(
   () => import("./VillageCanvas").then((mod) => mod.VillageCanvas),
@@ -48,7 +50,7 @@ export function VillageExperience({ compact = false }: VillageExperienceProps) {
   const setViewMode = useVillageStore((s) => s.setViewMode);
   const setSelectedHubId = useVillageStore((s) => s.setSelectedHubId);
 
-  const runtimeData = useRuntimeVillageData();
+  const runtimeData = useRuntimeVillageData(!compact);
 
   useEffect(() => {
     hydrateFromBrowserStorage();
@@ -71,6 +73,8 @@ export function VillageExperience({ compact = false }: VillageExperienceProps) {
         ) : (
           <Village2DFallback runtimeData={runtimeData} />
         )}
+        <WelcomeGuide />
+        <ActivityNotice />
       </div>
     );
   }

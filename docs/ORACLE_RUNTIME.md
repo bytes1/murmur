@@ -69,3 +69,6 @@ Each oracle council agent executes under its own PostgreSQL advisory lock (`pg_t
 2. **Correlated evidence providers:** All three oracles evaluate the same committed provider (`coinbase-exchange`, `pyth-hermes`, or `nws-station`); provider outages or upstream data errors affect all three simultaneously. Evidence hashes prove integrity of committed bytes, not cryptographic on-chain price attestation.
 3. **Trusted cross-chain attester & single appeal authority:** Solana relies on `ProtocolConfig.attester` to attest Concordium state and on a single snapshotted `appeal_authority` per market. Program upgrade authority remains active on `Fg7MtK8b17uJNRHKqpQP3A5R6MUVGKZDahhm2xZTV97R`.
 4. **Devnet & QA only:** Maintain `NEXT_PUBLIC_APP_STAGE=qa` and `ENABLE_AUTONOMOUS_EXECUTION=false` until every gate in [RELEASE_READINESS.md](RELEASE_READINESS.md) is verified and explicitly approved by the operator.
+## Part 12 public case interface
+
+The Tribunal reads published, stage-matched cases from `/api/tribunal/cases` and uses the existing resolution, votes, evidence, challenge and redemption routes for details. The browser can verify the exact canonical evidence bytes. Challenge and appeal countdowns use a recent Solana Clock sample, with contract and runtime checks still deciding eligibility. [Live village and Tribunal](LIVE_VILLAGE.md)

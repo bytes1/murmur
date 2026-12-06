@@ -60,3 +60,6 @@ Evaluated live by `evaluateReleaseReadiness` (`apps/runtime/src/oracle/release-r
 4. **Deploy Vercel (`apps/web`) & Railway (`@murmur/runtime`) and complete Part 08 Concordium Registration:** Follow [AGENT_REGISTRATION.md](AGENT_REGISTRATION.md) to deploy public HTTPS v1 cards, register all 7 execution agents on Concordium CIS-8004/CIS-8, and issue live Solana `AgentAttestation` PDAs.
 5. **Provision archival OrbitFlare Devnet history & apply `20261207000000_trade_index` on verified dev Neon branch.**
 6. **Run bounded live Devnet QA unchallenged + challenged lifecycles**, confirm all explorer links and balances, then explicitly flip `NEXT_PUBLIC_APP_STAGE=public` on both services (and `ENABLE_AUTONOMOUS_EXECUTION=true` only after operator approval).
+## Part 12 presentation checks
+
+Part 12 adds public presentation for the existing QA stage. It does not enable autonomous execution or satisfy the live market, attestation, escrow, settlement, or redemption release gates. Read-only replay and isolated browser fixture tests can exercise the UI while those gates are pending. [Live village](LIVE_VILLAGE.md)

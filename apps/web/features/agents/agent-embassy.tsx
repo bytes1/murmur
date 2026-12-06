@@ -2,6 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { ActivityHistory } from "@/features/activity/history";
+import { listenToActivity } from "@/features/activity/stream";
+import { useMarketEvents } from "@/features/trading/market-data";
 import {
   ArrowUpRight,
   Check,
@@ -210,7 +213,16 @@ function buildFallbackRecords(): RuntimeAgentRecord[] {
   return [...executionRows, ...serviceRows];
 }
 
+function AgentActivity({ id }: { id: string }) {
+  const [open, setOpen] = useState(false);
+  return <details onToggle={(event) => setOpen(event.currentTarget.open)} className="rounded border p-2">
+    <summary className="cursor-pointer font-medium">Activity history</summary>
+    {open && <ActivityHistory agentId={id} title="Agent records" />}
+  </details>;
+}
+
 export function AgentEmbassy() {
+  useMarketEvents();
   const publicEnv = useMemo(() => getPublicEnv(), []);
   const runtimeBase = publicEnv.runtimeUrl.replace(/\/+$/, "");
 
@@ -222,6 +234,15 @@ export function AgentEmbassy() {
   >("loading");
   const [filter, setFilter] = useState<EmbassyFilter>("all");
   const [refreshNonce, setRefreshNonce] = useState(0);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = listenToActivity((events) => {
+      if (timer || !events.some((event) => /^(AGENT_|REVOCATION_|trust\.)/.test(event.type))) return;
+      timer = setTimeout(() => { timer = undefined; setRefreshNonce((value) => value + 1); }, 2500);
+    });
+    return () => { stop(); clearTimeout(timer); };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -504,7 +525,7 @@ export function AgentEmbassy() {
                 const attestationPda = trust?.attestationPda ?? null;
 
                 return (
-                  <Card key={agent.id} className="border-border/80">
+                  <Card key={agent.id} id={`agent-${agent.id}`} className="scroll-mt-5 border-border/80">
                     <CardHeader className="pb-3">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="flex items-center gap-2.5">
@@ -734,6 +755,7 @@ export function AgentEmbassy() {
                         ) : null}
                       </div>
                       {(agent.id === "bull" || agent.id === "bear") && <TraderPerformance agentId={agent.id} wallet={wallet} />}
+                      <AgentActivity id={agent.id} />
                     </CardContent>
                   </Card>
                 );
@@ -763,7 +785,7 @@ export function AgentEmbassy() {
                 service.homeHubId ?? visual?.homeHubId ?? "central-plaza",
               );
               return (
-                <Card key={service.id} className="border-border/70">
+                <Card key={service.id} id={`agent-${service.id}`} className="scroll-mt-5 border-border/70">
                   <CardHeader className="pb-2.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2">
@@ -791,6 +813,7 @@ export function AgentEmbassy() {
                   </CardHeader>
                   <CardContent className="space-y-2 text-xs text-muted-foreground">
                     <p>{service.responsibility ?? visual?.responsibility}</p>
+                    <AgentActivity id={service.id} />
                     <div className="rounded border border-border/60 bg-background/50 px-2.5 py-1.5 font-mono text-[10px]">
                       No Solana signing key · Zero on-chain capability bits ·
                       Enforced in deterministic server code

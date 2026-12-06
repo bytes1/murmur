@@ -123,6 +123,7 @@ export function AgentController({
         }
       } else if (st.activeCommandId !== null) {
         st.activeCommandId = null;
+        st.path = [];
         st.isLiveEvent = false;
         const hubName = getHubById(st.currentHubId)?.shortName ?? "Plaza";
         st.activityLabel = `Ambient patrol · ${hubName}`;

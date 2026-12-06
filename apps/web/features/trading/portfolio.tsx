@@ -11,6 +11,7 @@ import { TradingLayout } from "./trading-layout";
 import { TransactionStatus, units } from "./trade-panel";
 import { WalletControl } from "./wallet-control";
 import { useWallet, useWalletFunds } from "./wallet-provider";
+import { ActivityHistory } from "@/features/activity/history";
 
 function signedAmount(raw: string) {
   const value = BigInt(raw);
@@ -46,9 +47,11 @@ export function Portfolio() {
   const funds = useWalletFunds();
   const address = connection?.account.address;
   const [page, setPage] = useState(0);
+  const [treasuryOpen, setTreasuryOpen] = useState(false);
   const clock = useTradingClock(2000);
   const positions = useTradingQuery<{ positions: PositionSummary[]; hasMore: boolean }>(address ? `/api/trading/positions/${address}?page=${page}` : null);
   const activity = useTradingQuery<{ transactions: Array<{ signature: string; actionType: string; status: string; createdAt: string }> }>(address ? `/api/trading/activity/${address}` : null);
+  const treasury = useTradingQuery<{ treasury: { wallet: string; solLamports: string; collateralMicro: string } | null }>(treasuryOpen ? "/api/treasury/overview" : null);
   const retryAt = funds.data?.retryAt ?? 0;
   const remaining = clock > 0 && retryAt > clock ? Math.ceil((retryAt - clock) / 60_000) : 0;
   const devnet = connection?.account.chains.includes("solana:devnet");
@@ -58,6 +61,12 @@ export function Portfolio() {
         <div><h1 className="text-xl font-semibold tracking-tight">Portfolio</h1><p className="mt-0.5 text-xs text-muted-foreground">Solana devnet · Wallet balances and market positions</p></div>
         <WalletControl />
       </header>
+      <details className="space-y-2 rounded-md border bg-trading-surface p-3.5 text-sm" onToggle={(event) => setTreasuryOpen(event.currentTarget.open)}>
+        <summary className="cursor-pointer font-semibold">Protocol treasury</summary>
+        {treasury.data?.treasury ? <p>{units(treasury.data.treasury.collateralMicro)} mUSDC · {formatMicroToHuman(BigInt(treasury.data.treasury.solLamports), 9, { trimTrailingZeros: true })} SOL · <a href={explorer(`address/${treasury.data.treasury.wallet}`)} target="_blank" rel="noreferrer" className="text-primary">Treasury wallet</a></p>
+          : <p className="text-muted-foreground">{treasury.loading ? "Checking treasury configuration…" : treasury.error ? "Treasury balances unavailable." : "Protocol treasury is awaiting configuration."}</p>}
+        {treasuryOpen && <ActivityHistory agentId="mint" title="Treasury operations" />}
+      </details>
       {address ? <>
         <section className="grid gap-px overflow-hidden rounded-md border bg-border sm:grid-cols-3">
           <div className="bg-trading-surface p-3.5"><p className="text-xs text-muted-foreground">Available SOL</p>
