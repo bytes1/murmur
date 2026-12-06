@@ -201,3 +201,13 @@ The workflow uses the existing Neon schema and runtime. Apply the [workflow cont
 - **PASS Neon schema.** Prisma reports the applied `20261206000000_agent_trust` migration and an up-to-date schema. Part 08 adds public chain reference and revocation fields, structured verification history, and durable signed challenges. This verification performed no new migration or live write.
 
 See the [trust model](TRUST_MODEL.md) for the trust assumptions, expiry and revocation boundaries.
+
+## 13. Part 09 trading and indexing
+
+- **PASS OrbitFlare account reads.** The read-only QA probe confirmed devnet and the executable official PREDICT program. Murmur’s preserved executable and `ProtocolConfig` were absent. The Neon QA scope returned zero eligible governed markets. Each dedicated trading wallet held 1,000 mUSDC and 0 SOL, with zero recorded Part 09 decisions and zero confirmed managed trades.
+- **PASS Concordium testnet registry reads.** Official MCP and SDK gRPC agreed on the testnet deployment. They observed finalized heights 51,754,747 and 51,754,746 respectively. Bull and Bear matched their local v1 cards and Neon rows. Each was unregistered with no CIS-8 binding. Their Solana TRADE attestation PDAs were absent.
+- **PASS structured model smoke.** `google/gemini-3.5-flash-lite` returned a valid HOLD for both agents with two verified hashes from current Coinbase BTC/USD observations. Bear’s first call failed and passed when rerun independently. The source probe generated no persisted, market-specific decisions.
+- **BLOCKED historical reads.** Finalized `getSignaturesForAddress` returned `-32011` for the official PREDICT devnet program. The current OrbitFlare endpoint needs historical transaction support. Legacy and v0 RPC shapes, nested token CPIs, fee accounting and finalized cursors have local test coverage. No governed history or observed price snapshots could be verified live.
+- **BLOCKED managed Devnet execution.** The migration is pending, the governed QA market and Part 08 identity prerequisites are absent, and neither wallet has SOL for fees. Scheduled execution remains disabled. No Part 09 signature or balance-changing operation was sent.
+
+See the [readiness and QA workflow](TRADING_AGENTS.md) and [indexer setup and recovery](INDEXER.md).

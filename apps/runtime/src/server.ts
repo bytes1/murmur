@@ -24,6 +24,9 @@ import { MurmurDurableScheduler } from "./scheduler/boss";
 import { parseWorkflowConfig } from "./workflows/config";
 import { createFinancialWorkflow } from "./workflows/finance";
 import { registerMarketWorkflow } from "./workflows/index";
+import { registerMarketIndexer } from "./indexer";
+import { parseTradingConfig } from "./trading/config";
+import { registerAgentTrading } from "./trading/workflow";
 
 export function createRuntimeBootstrapSummary(
   env: Record<string, string | undefined> = process.env,
@@ -99,6 +102,7 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
 
   const config = parseRuntimeConfig(mergedEnv);
   const workflowConfig = parseWorkflowConfig(mergedEnv);
+  const tradingConfig = parseTradingConfig(mergedEnv);
   const db = createMurmurDatabase(config.database, {
     onPoolError: (poolKind, err) => {
       console.warn(
@@ -191,6 +195,8 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
     await registerMarketWorkflow({ scheduler, db, config: workflowConfig, stage: config.appStage,
       locked: bootAssertion.mode === "mismatch_locked",
       finance: createFinancialWorkflow({ db, runtime: config, config: workflowConfig, boot: bootAssertion, keeper }) });
+    await registerMarketIndexer(db, config, tradingConfig, scheduler);
+    await registerAgentTrading({ db, runtime: config, config: tradingConfig, workflow: workflowConfig, boot: bootAssertion, keeper }, scheduler);
   } catch {
     await scheduler.stop().catch(() => undefined);
     await db.disconnect();
@@ -203,6 +209,7 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
   const app = createRuntimeApp({
     config,
     db,
+    tradingConfig,
     keeper,
     challenges,
     scheduler,

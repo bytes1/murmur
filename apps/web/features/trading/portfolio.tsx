@@ -12,6 +12,35 @@ import { TransactionStatus, units } from "./trade-panel";
 import { WalletControl } from "./wallet-control";
 import { useWallet, useWalletFunds } from "./wallet-provider";
 
+function signedAmount(raw: string) {
+  const value = BigInt(raw);
+  return value < 0n ? `−${units(-value)}` : units(value);
+}
+
+function PositionAnalytics({ address, marketId }: { address: string; marketId: string }) {
+  const [open, setOpen] = useState(false);
+  const data = useTradingQuery<{ positions: Array<{ side: string; sharesRaw: string; markValueMicro: string | null;
+    costBasis: null | { remainingBasisMicro: string; realizedMicro: string; unrealizedMicro: string | null; feeMicro: string };
+    exit: null | { expectedMicro: string; minMicro: string } }> }>(open ? `/api/analytics/portfolio/${address}/${marketId}` : null);
+  return <details className="rounded border p-2 text-xs md:col-span-3" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary className="cursor-pointer text-muted-foreground">Position value and cost basis</summary>
+    {open && <div className="mt-2 space-y-1">
+      {data.loading && <p>Checking finalized trade and wallet history…</p>}
+      {data.error && <p>Position analytics unavailable.</p>}
+      {data.data?.positions?.filter((position) => position.sharesRaw !== "0" || position.costBasis).map((position) =>
+        <div key={position.side} className="space-y-0.5">
+          <p className="font-medium">{position.side} · {units(position.sharesRaw)} shares</p>
+          {position.markValueMicro !== null && <p>Snapshot estimate {units(position.markValueMicro)} mUSDC</p>}
+          {position.exit && <p>Sell quote {units(position.exit.expectedMicro)} mUSDC · minimum {units(position.exit.minMicro)}</p>}
+          {position.costBasis ? <p>Cost basis {units(position.costBasis.remainingBasisMicro)} · realized P&L {signedAmount(position.costBasis.realizedMicro)}
+            {position.costBasis.unrealizedMicro !== null ? ` · estimated unrealized P&L ${signedAmount(position.costBasis.unrealizedMicro)}` : ""}
+            {` · fees ${units(position.costBasis.feeMicro)} mUSDC`}</p>
+            : <p className="text-muted-foreground">Cost basis unavailable for this wallet history.</p>}
+        </div>)}
+    </div>}
+  </details>;
+}
+
 export function Portfolio() {
   const { connection, execute, busy } = useWallet();
   const funds = useWalletFunds();
@@ -67,6 +96,7 @@ export function Portfolio() {
                 {canSell && BigInt(position.yesSharesMicro) > 0n && <Link className="rounded border px-2 py-1 hover:bg-secondary" href={`/market/${position.id}?sell=YES`}>Sell YES</Link>}
                 {canSell && BigInt(position.noSharesMicro) > 0n && <Link className="rounded border px-2 py-1 hover:bg-secondary" href={`/market/${position.id}?sell=NO`}>Sell NO</Link>}
               </div>
+              {position.stage === tradingEnv.appStage && address && <PositionAnalytics address={address} marketId={position.id} />}
             </article>;
           })}
           {(page > 0 || positions.data?.hasMore) && <div className="flex justify-between border-t p-2.5">

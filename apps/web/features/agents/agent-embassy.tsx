@@ -39,6 +39,7 @@ import { getPublicEnv } from "@/lib/env";
 import { getCitizenConfigById } from "@/features/village/config/agent-registry";
 import { getHubById } from "@/features/village/config/hub-registry";
 import { AgentIdentityBadge } from "./agent-identity-badge";
+import { TraderPerformance } from "./trader-performance";
 
 interface RuntimeAgentRecord {
   readonly id: string;
@@ -732,6 +733,7 @@ export function AgentEmbassy() {
                           </div>
                         ) : null}
                       </div>
+                      {(agent.id === "bull" || agent.id === "bear") && <TraderPerformance agentId={agent.id} wallet={wallet} />}
                     </CardContent>
                   </Card>
                 );

@@ -184,6 +184,7 @@ model Trade {
   marketId         String
   signature        String
   instructionIndex Int
+  innerInstructionIndex Int @default(-1)
   slot             BigInt
   traderWallet     String
   actorClass       String
@@ -192,14 +193,16 @@ model Trade {
   amountInMicro    String
   amountOutMicro   String
   feeMicro         String
+  confirmation     String   @default("UNVERIFIED")
   executedAtUtc    DateTime @db.Timestamptz(6)
   createdAt        DateTime @default(now()) @db.Timestamptz(6)
 
   market           Market   @relation(fields: [marketId], references: [id], onDelete: Restrict)
 
-  @@unique([signature, instructionIndex])
+  @@unique([signature, instructionIndex, innerInstructionIndex])
   @@index([marketId, executedAtUtc])
   @@index([traderWallet, executedAtUtc])
+  @@index([marketId, confirmation, slot])
 }
 
 model PriceSnapshot {
@@ -209,11 +212,37 @@ model PriceSnapshot {
   yesPriceBps    Int
   noPriceBps     Int
   liquidityMicro String
+  source         String   @default("OBSERVED_AMM")
   capturedAtUtc  DateTime @db.Timestamptz(6)
 
   market         Market   @relation(fields: [marketId], references: [id], onDelete: Restrict)
 
   @@index([marketId, capturedAtUtc])
+}
+
+model MarketIndexCheckpoint {
+  marketId       String   @id
+  headSignature  String?
+  scanHead       String?
+  scanBefore     String?
+  lastSlot       BigInt?
+  status         String   @default("BACKFILL")
+  checkedAtUtc   DateTime @default(now()) @db.Timestamptz(6)
+}
+
+model IndexedMarketEvent {
+  marketId              String
+  signature             String
+  instructionIndex      Int
+  innerInstructionIndex Int      @default(-1)
+  slot                  BigInt
+  executedAtUtc         DateTime? @db.Timestamptz(6)
+  kind                  String
+  wallet                String?
+  payloadJson           Json
+
+  @@id([marketId, signature, instructionIndex, innerInstructionIndex])
+  @@index([marketId, kind, slot])
 }
 
 model Evidence {

@@ -36,3 +36,7 @@ Market publication stores the funded state, opening snapshot and `market.funded_
 - `pnpm exec tsx scripts/verify-part07-neon.ts --queue` exercises the workflow against Neon with a rollback-scoped model fixture and an isolated, disposable pg-boss queue. Use a development Neon branch.
 - `pnpm exec tsx scripts/verify-part04-devnet.ts` checks devnet programs, protocol config and the required wallet balances without submitting a transaction.
 - In Windows CMD use `set NODE_USE_SYSTEM_CA=1&&` before a command if the local TLS trust proxy requires the Windows certificate store.
+
+## Part 09 trading and indexing
+
+`murmur.trade.bull` and `murmur.trade.bear` evaluate independently. `murmur.trade.execute` advances a named decision. `murmur.trade.recover` reconciles signed work and expires stale unsigned work. The index sweep and market workers handle finalized chain receipts separately from trade execution. Keep the runtime execution switch disabled until the documented release gates are met. See [trading and QA policy](TRADING_AGENTS.md) and [indexer persistence and read APIs](INDEXER.md).

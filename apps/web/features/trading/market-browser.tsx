@@ -102,6 +102,11 @@ export function MarketBrowser({ category }: { category: string }) {
         now > 0 && open && Date.parse(market.tradingEndAtUtc) - now <= 24 * 60 * 60 * 1000 : true
     );
   }).sort((a, b) => {
+    if (sort === "volume" || (sort === "recent" && category === "trending")) {
+      const lhs = BigInt(a.indexedVolume24hMicro ?? "0");
+      const rhs = BigInt(b.indexedVolume24hMicro ?? "0");
+      if (lhs !== rhs) return lhs > rhs ? -1 : 1;
+    }
     if (sort === "ending") return Date.parse(a.tradingEndAtUtc) - Date.parse(b.tradingEndAtUtc);
     if (sort === "liquidity") {
       const difference = BigInt(b.liquidityMicro) - BigInt(a.liquidityMicro);
@@ -151,7 +156,7 @@ export function MarketBrowser({ category }: { category: string }) {
           </div>
           <select aria-label="Sort markets" value={sort} onChange={(event) => { setSort(event.target.value); setPage(0); }} className="h-7 max-w-full rounded border bg-background px-2 text-xs text-muted-foreground">
             <option value="recent">Recently created</option><option value="ending">Expiration</option><option value="liquidity">Liquidity</option>
-            <option value="volume" disabled>Volume · unavailable</option>
+            <option value="volume">Indexed volume · 24h</option>
           </select>
         </div>
         {result.loading && <div aria-busy="true" className="space-y-2" aria-label="Loading markets">{[0, 1, 2].map((row) => <div className="h-11 animate-pulse rounded-md bg-secondary/45" key={row} />)}</div>}

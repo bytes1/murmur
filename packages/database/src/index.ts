@@ -21,8 +21,7 @@ import {
 
 export * from "./neon";
 export * from "./outbox";
-export { PrismaClient } from "./generated/prisma/client";
-export type { Prisma } from "./generated/prisma/client";
+export { Prisma, PrismaClient } from "./generated/prisma/client";
 
 export interface SchemaIsolationReport {
   readonly publicTables: string[];

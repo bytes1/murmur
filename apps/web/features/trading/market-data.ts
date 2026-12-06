@@ -129,6 +129,7 @@ export type MarketOverview = {
   id: string; title: string; category: string; chainAddress: string; authorityMode: string;
   tradingEndAtUtc: string; observationAtUtc: string; createdAt: string; publishedAt: string | null;
   stage: AppStage; onchainStatus: string; winningSide: number; liquidityMicro: string;
+  indexedVolumeMicro?: string | null; indexedVolume24hMicro?: string | null;
   proposal: { sourceEventId: string | null; sourceEvent?: { title: string } | null; description: string; selectedMechanism: string; proposerAgent: Creator };
   snapshot: PriceSample | null;
 };
@@ -140,7 +141,8 @@ export type MarketDetail = Omit<MarketOverview, "proposal" | "snapshot"> & {
   resolutionRules: unknown; collateralMint: string; authorityAddress: string;
   history: PriceSample[];
   live: null | { yesPriceBps: number; noPriceBps: number; resolvedOutcome: OutcomeSide | null; liquidityMicro: string; tradingEndAtUnix: number; slot: number };
-  trades: Array<{ signature: string; instructionIndex: number; direction: string; amountInMicro: string; amountOutMicro: string; executedAtUtc: string }>;
+  trades: Array<{ signature: string; instructionIndex: number; innerInstructionIndex?: number; direction: string;
+    amountInMicro: string; amountOutMicro: string; executedAtUtc: string; actorClass?: string; agentId?: string | null; feeMicro?: string }>;
 };
 export type Quote = {
   side: OutcomeSide; action: TradeAction; amountInMicro: string; expectedOutMicro: string;

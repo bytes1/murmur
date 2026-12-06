@@ -15,6 +15,8 @@ const formatDate = (iso: string) => new Date(iso).toLocaleString();
 
 export function MarketDetail({ id, initialTrade }: { id: string; initialTrade?: "YES" | "NO" }) {
   const data = useTradingQuery<{ market: MarketData }>(`/api/markets/${encodeURIComponent(id)}`);
+  const stats = useTradingQuery<{ totals: null | { volumeMicro: string; distinctWallets: number; trades: number; feeMicro: string };
+    coverage: { status: string } }>(data.data?.market ? `/api/analytics/markets/${encodeURIComponent(data.data.market.id)}/statistics` : null);
   const now = useTradingClock();
   const [selection, setSelection] = useState<TradeSelection | null>(null);
   const [dismissed, setDismissed] = useState(false);
@@ -78,7 +80,11 @@ export function MarketDetail({ id, initialTrade }: { id: string; initialTrade?: 
               <div><dt className="text-muted-foreground">Market authority</dt><dd className="mt-0.5">{market.authorityMode === "PDA" ? "Murmur program-derived authority" : "Restricted settlement signer"}</dd></div>
               <div><dt className="text-muted-foreground">Oracle record</dt><dd className="mt-0.5">{market.oracleStatus?.toLowerCase().replaceAll("_", " ") ?? "No oracle record"}</dd></div>
               <div><dt className="text-muted-foreground">Collateral mint</dt><dd className="mt-0.5"><a className="text-primary" href={explorer(`address/${market.collateralMint}`)} target="_blank" rel="noreferrer">Devnet mUSDC</a></dd></div>
-              <div><dt className="text-muted-foreground">Volume</dt><dd className="mt-0.5">Full trade history unavailable</dd></div>
+              <div><dt className="text-muted-foreground">Indexed volume</dt><dd className="mt-0.5">
+                {stats.data?.totals ? `${units(stats.data.totals.volumeMicro)} mUSDC · ${stats.data.totals.trades} trades · ${stats.data.totals.distinctWallets} wallets`
+                  : "Verified volume unavailable"}
+                {stats.data?.totals && stats.data.coverage.status !== "COMPLETE" && <span className="ml-1 text-muted-foreground">(partial history)</span>}
+              </dd></div>
             </dl>
             <a href={explorer(`address/${market.chainAddress}`)} target="_blank" rel="noreferrer" className="mt-3 flex w-fit items-center gap-1 text-xs text-primary">Market on Solana Explorer <ArrowUpRight className="size-3" /></a>
           </section>
@@ -93,8 +99,9 @@ export function MarketDetail({ id, initialTrade }: { id: string; initialTrade?: 
           <section className="rounded-md border bg-trading-surface p-3.5">
             <h2 className="mb-2 text-sm font-semibold">Indexed trades</h2>
             {market.trades.length ? market.trades.map((trade) =>
-              <a className="flex flex-wrap justify-between gap-2 border-t py-2 text-xs hover:text-primary" key={`${trade.signature}-${trade.instructionIndex}`} href={explorer(`tx/${trade.signature}`)} target="_blank" rel="noreferrer">
-                <span>{trade.direction}</span><span>{formatDate(trade.executedAtUtc)}</span>
+              <a className="flex flex-wrap justify-between gap-2 border-t py-2 text-xs hover:text-primary" key={`${trade.signature}-${trade.instructionIndex}-${trade.innerInstructionIndex ?? -1}`} href={explorer(`tx/${trade.signature}`)} target="_blank" rel="noreferrer">
+                <span>{trade.direction.replace("_", " ")} · {trade.agentId ? `${trade.agentId} (Murmur agent)` : trade.actorClass === "KNOWN_QA_WALLET" ? "QA wallet" : "Unclassified wallet"}</span>
+                <span>{units(trade.direction.startsWith("BUY") ? trade.amountInMicro : trade.amountOutMicro)} mUSDC · {formatDate(trade.executedAtUtc)}</span>
               </a>) : <p className="text-xs text-muted-foreground">No verified trade history is available yet.</p>}
           </section>
         </>}

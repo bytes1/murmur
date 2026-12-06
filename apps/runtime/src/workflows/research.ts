@@ -12,11 +12,15 @@ export interface ResearchModel {
 }
 
 export function createResearchModel(config: WorkflowConfig): ResearchModel | null {
+  const model = workflowLanguageModel(config);
+  return model ? createStructuredResearchModel(model, `${config.aiProvider}/${config.aiModel}`) : null;
+}
+
+export function workflowLanguageModel(config: WorkflowConfig): LanguageModel | null {
   if (!config.aiKey) return null;
-  const model = config.aiProvider === "google"
+  return config.aiProvider === "google"
     ? createGoogleGenerativeAI({ apiKey: config.aiKey })(config.aiModel)
     : createOpenAI({ apiKey: config.aiKey })(config.aiModel);
-  return createStructuredResearchModel(model, `${config.aiProvider}/${config.aiModel}`);
 }
 
 export function createStructuredResearchModel(model: LanguageModel, id: string): ResearchModel {

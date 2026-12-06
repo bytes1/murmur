@@ -26,6 +26,8 @@ import type { DurableSchedulerStatus, MurmurDurableScheduler } from "../schedule
 import { createRpcGatewayHandler } from "./rpc-gateway";
 import { createPublicActivitySseStream, parseEventCursor } from "./sse";
 import { createHumanTradingApp, publicMarketWhere, marketReference, readMarketState } from "./human-trading";
+import { createTradingAnalyticsApp, marketTradeTotals } from "../trading/analytics";
+import type { TradingConfig } from "../trading/config";
 import { createTrustAndAdminRoutes } from "./trust-routes";
 
 export interface RuntimeDependencyProbe {
@@ -47,6 +49,7 @@ export function createRuntimeApp(params: {
   keeper?: Keeper;
   challenges?: VerificationChallengeService;
   scheduler?: MurmurDurableScheduler | null;
+  tradingConfig?: TradingConfig;
 }): Hono {
   const { config, db, probes, keeper } = params;
   const challenges =
@@ -63,6 +66,7 @@ export function createRuntimeApp(params: {
   });
   const engineRegistry = createDefaultMarketEngineRegistry({ rpc: serverRpc });
   const engine = engineRegistry.resolveOrReject("AMM");
+  app.route("/api/analytics", createTradingAnalyticsApp(db, config, serverRpc, params.tradingConfig));
   const marketStateCache = new Map<string, { expires: number; state: ReturnType<typeof readMarketState> }>();
   const rpcGatewayHandler = createRpcGatewayHandler({
     upstreamRpcUrl: config.orbitflareRpcUrl,
@@ -372,6 +376,14 @@ export function createRuntimeApp(params: {
       },
     });
 
+    const totals = await marketTradeTotals(db, markets.map(({ id }) => id));
+    if (!category || c.req.query("sort") === "volume") {
+      markets.sort((left, right) => {
+        const a = BigInt(totals.get(left.id)?.recentVolumeMicro ?? "0");
+        const b = BigInt(totals.get(right.id)?.recentVolumeMicro ?? "0");
+        return a === b ? 0 : a > b ? -1 : 1;
+      });
+    }
     const now = Date.now();
     for (const [id, cached] of marketStateCache) if (cached.expires <= now) marketStateCache.delete(id);
     const currentStates = await Promise.allSettled(markets.slice(0, 8).map((market) => {
@@ -388,6 +400,8 @@ export function createRuntimeApp(params: {
         const live = result?.status === "fulfilled" ? result.value : null;
         return {
         ...m,
+        indexedVolumeMicro: totals.get(m.id)?.volumeMicro ?? null,
+        indexedVolume24hMicro: totals.get(m.id)?.recentVolumeMicro ?? null,
         liquidityMicro: live?.liquidityMicro ?? m.liquidityMicro,
         winningSide: live?.resolvedOutcome === "YES" ? 1 : live?.resolvedOutcome === "NO" ? 2 : m.winningSide,
         snapshot: live ? { yesPriceBps: live.yesPriceBps, noPriceBps: live.noPriceBps, capturedAtUtc: new Date(now).toISOString() } : priceSnapshots[0] ?? null,
@@ -445,7 +459,10 @@ export function createRuntimeApp(params: {
         },
         resolution: { select: { status: true } },
         priceSnapshots: { take: 250, orderBy: { capturedAtUtc: "desc" }, select: { yesPriceBps: true, noPriceBps: true, capturedAtUtc: true } },
-        trades: { take: 25, orderBy: { executedAtUtc: "desc" }, select: { signature: true, instructionIndex: true, direction: true, amountInMicro: true, amountOutMicro: true, executedAtUtc: true } },
+        trades: { where: { confirmation: "FINALIZED" }, take: 25, orderBy: { executedAtUtc: "desc" }, select: {
+          signature: true, instructionIndex: true, innerInstructionIndex: true, direction: true, amountInMicro: true,
+          amountOutMicro: true, executedAtUtc: true, actorClass: true, agentId: true, feeMicro: true,
+        } },
       },
     });
 
