@@ -5,7 +5,7 @@ import { useState } from "react";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AgentIdentityBadge } from "@/features/agents";
-import { explorer, useTradingClock, useTradingQuery, type MarketDetail as MarketData } from "./market-data";
+import { explorer, useTradingClock, useTradingQuery, type MarketDetail as MarketData, type MarketOracleState } from "./market-data";
 import { MarketEmptyState } from "./market-browser";
 import { categoryLabel, TradingLayout } from "./trading-layout";
 import { ProbabilityChart } from "./probability-chart";
@@ -21,7 +21,10 @@ export function MarketDetail({ id, initialTrade }: { id: string; initialTrade?: 
   const [selection, setSelection] = useState<TradeSelection | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const market = data.data?.market;
-  const outcome = market?.live?.resolvedOutcome ?? (market?.winningSide === 1 ? "YES" : market?.winningSide === 2 ? "NO" : null);
+  const oracleQuery = useTradingQuery<{ oracle: MarketOracleState }>(market?.marketRecordPda ? `/api/markets/${encodeURIComponent(market.id)}/oracle` : null);
+  const oracle = oracleQuery.data?.oracle;
+  const outcome = market?.marketRecordPda ? oracle?.settlement === "VERIFIED" ? oracle.finalOutcome : null : market?.live?.resolvedOutcome ?? null;
+  const oracleStatus = oracle?.status.toLowerCase().replaceAll("_", " ");
   const closed = !!market && (outcome !== null || market.onchainStatus !== "OPEN" || Date.parse(market.tradingEndAtUtc) <= now);
   const effective = selection ?? (!dismissed && market && !closed && initialTrade ? { id: market.id, title: market.title, side: initialTrade, action: "SELL" as const } : null);
   const lastSnapshot = market?.history.at(-1);
@@ -37,7 +40,7 @@ export function MarketDetail({ id, initialTrade }: { id: string; initialTrade?: 
           <header className="rounded-md border bg-trading-surface p-3.5">
             <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
               <span>{categoryLabel(market.category)}</span><span>{market.mechanism === "AMM" ? "PREDICT pm-AMM" : market.mechanism}</span>
-              <span>{outcome ? `Resolved ${outcome}` : market.onchainStatus === "DISPUTED" ? "Disputed" : closed ? "Awaiting resolution" : "Open"}</span>
+              <span>{outcome ? `Resolved ${outcome}` : oracleStatus ?? (closed ? "Awaiting resolution" : "Open")}</span>
               {market.stage === "qa" && <span className="text-trading-warn">QA</span>}
             </div>
             <h1 className="mt-1 text-xl leading-snug font-semibold sm:text-2xl">{market.title}</h1>
@@ -78,7 +81,9 @@ export function MarketDetail({ id, initialTrade }: { id: string; initialTrade?: 
               <div><dt className="text-muted-foreground">{market.live ? "Collateral in vault" : "Last recorded liquidity"}</dt><dd className="mt-0.5">{units(market.live?.liquidityMicro ?? market.liquidityMicro)} mUSDC</dd></div>
               <div><dt className="text-muted-foreground">Swap fee</dt><dd className="mt-0.5">2% of the mUSDC leg</dd></div>
               <div><dt className="text-muted-foreground">Market authority</dt><dd className="mt-0.5">{market.authorityMode === "PDA" ? "Murmur program-derived authority" : "Restricted settlement signer"}</dd></div>
-              <div><dt className="text-muted-foreground">Oracle record</dt><dd className="mt-0.5">{market.oracleStatus?.toLowerCase().replaceAll("_", " ") ?? "No oracle record"}</dd></div>
+              <div><dt className="text-muted-foreground">Oracle record</dt><dd className="mt-0.5">
+                {oracleStatus ?? (market.marketRecordPda ? oracleQuery.loading ? "Checking chain" : "On-chain status unavailable" : "No oracle record")}
+              </dd></div>
               <div><dt className="text-muted-foreground">Collateral mint</dt><dd className="mt-0.5"><a className="text-primary" href={explorer(`address/${market.collateralMint}`)} target="_blank" rel="noreferrer">Devnet mUSDC</a></dd></div>
               <div><dt className="text-muted-foreground">Indexed volume</dt><dd className="mt-0.5">
                 {stats.data?.totals ? `${units(stats.data.totals.volumeMicro)} mUSDC · ${stats.data.totals.trades} trades · ${stats.data.totals.distinctWallets} wallets`
@@ -88,6 +93,18 @@ export function MarketDetail({ id, initialTrade }: { id: string; initialTrade?: 
             </dl>
             <a href={explorer(`address/${market.chainAddress}`)} target="_blank" rel="noreferrer" className="mt-3 flex w-fit items-center gap-1 text-xs text-primary">Market on Solana Explorer <ArrowUpRight className="size-3" /></a>
           </section>
+          {oracle && <details className="rounded-md border bg-trading-surface p-3.5">
+            <summary className="cursor-pointer text-sm font-semibold">On-chain oracle</summary>
+            <div className="mt-2 space-y-1 text-xs text-muted-foreground">
+              <p>{oracle.tallies.yes} YES · {oracle.tallies.no} NO · {oracle.tallies.unknown} abstained · quorum {oracle.quorum} of {oracle.council.length}</p>
+              {oracle.proposedOutcome && <p>Proposed outcome {oracle.proposedOutcome}</p>}
+              {oracle.challengeDeadline && <p>Challenge deadline {formatDate(oracle.challengeDeadline)}</p>}
+              {oracle.appealDeadline && <p>Appeal deadline {formatDate(oracle.appealDeadline)}</p>}
+              <p>Challenge bond {units(oracle.challengeBondMicro)} mUSDC
+                {oracle.challenge && ` · ${oracle.challenge.bond.claimed ? "paid" : oracle.challenge.bond.disposition.toLowerCase().replaceAll("_", " ")}`}</p>
+              <a className="text-primary" href={explorer(`address/${oracle.marketRecord}`)} target="_blank" rel="noreferrer">Oracle record on Solana Explorer</a>
+            </div>
+          </details>}
           <details className="rounded-md border bg-trading-surface p-3.5">
             <summary className="cursor-pointer text-sm font-semibold">Resolution rules</summary>
             <div className="mt-2 space-y-2 text-xs text-muted-foreground">

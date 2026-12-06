@@ -30,6 +30,7 @@ const rpcTransaction = z.object({
   }) }),
   meta: z.object({ err: z.unknown(), loadedAddresses: z.object({ writable: z.array(z.string()), readonly: z.array(z.string()) }).nullish(),
     innerInstructions: z.array(z.object({ index, instructions: z.array(instruction) })).nullish(),
+    logMessages: z.array(z.string()).nullish(),
     preTokenBalances: z.array(tokenBalance).nullish(), postTokenBalances: z.array(tokenBalance).nullish(),
   }).nullable(),
 });
@@ -41,6 +42,66 @@ export type DecodedFill = { direction: "BUY_YES" | "BUY_NO" | "SELL_YES" | "SELL
 export type IndexedEvent = { instructionIndex: number; innerInstructionIndex: number; kind: string;
   wallet: string | null; payload: Record<string, string>; fill?: DecodedFill };
 const matches = (bytes: Buffer, expected: Uint8Array) => bytes.subarray(0, 8).equals(expected);
+
+function decodeMurmurEventLogs(logs: readonly string[] | null | undefined, marketRecordPda: string | null) {
+  const parsed: Array<{ kind: string; payload: Record<string, string> }> = [];
+  if (!logs?.length || !marketRecordPda) return parsed;
+  const expectedMarketBytes = new PublicKey(marketRecordPda).toBytes();
+  const murmur = MURMUR_DISCRIMINATORS;
+  const outcomeNames = ["UNSET", "YES", "NO", "UNKNOWN"] as const;
+  const entitlements = ["PENDING", "REFUND_CHALLENGER", "FORFEIT_TREASURY"] as const;
+  let depth = 0;
+  let insideMurmur = false;
+  for (const line of logs) {
+    if (line.startsWith(`Program ${MURMUR_PROGRAM_ID} invoke [`)) {
+      depth++;
+      insideMurmur = true;
+      continue;
+    }
+    if (line.startsWith(`Program ${MURMUR_PROGRAM_ID} success`) || line.startsWith(`Program ${MURMUR_PROGRAM_ID} failed`)) {
+      depth = Math.max(0, depth - 1);
+      insideMurmur = depth > 0;
+      continue;
+    }
+    if (!insideMurmur || !line.startsWith("Program data: ")) continue;
+    const raw = Buffer.from(line.slice("Program data: ".length).trim(), "base64");
+    if (raw.length < 40 || !raw.subarray(8, 40).equals(expectedMarketBytes)) continue;
+    if (matches(raw, murmur.eventResolutionProposed) && raw.length >= 57) {
+      const outcome = outcomeNames[raw[40] ?? -1];
+      if (outcome) {
+        parsed.push({
+          kind: "RESOLUTION_PROPOSED",
+          payload: {
+            outcome,
+            proposedAt: raw.readBigInt64LE(41).toString(),
+            challengeDeadline: raw.readBigInt64LE(49).toString(),
+          },
+        });
+      }
+    } else if (matches(raw, murmur.eventResolutionEscalated) && raw.length >= 49) {
+      const appealTimedOut = raw[40] === 1;
+      parsed.push({
+        kind: appealTimedOut ? "APPEAL_TIMEOUT" : "RESOLUTION_ESCALATED",
+        payload: {
+          appealTimedOut: String(appealTimedOut),
+          escalatedAt: raw.readBigInt64LE(41).toString(),
+        },
+      });
+    } else if (matches(raw, murmur.eventChallengeBondClaimed) && raw.length >= 89) {
+      const beneficiary = new PublicKey(raw.subarray(40, 72)).toBase58();
+      const amountMicro = raw.readBigUInt64LE(72).toString();
+      const entitlement = entitlements[raw[80] ?? -1];
+      const claimedAt = raw.readBigInt64LE(81).toString();
+      if (entitlement === "REFUND_CHALLENGER" || entitlement === "FORFEIT_TREASURY") {
+        parsed.push({
+          kind: entitlement === "REFUND_CHALLENGER" ? "CHALLENGE_BOND_REFUNDED" : "CHALLENGE_BOND_FORFEITED",
+          payload: { beneficiary, amountMicro, entitlement, claimedAt },
+        });
+      }
+    }
+  }
+  return parsed;
+}
 
 function tokenEffects(children: Instruction[], keys: string[]) {
   const transfers: { source: string; destination: string; amount: bigint }[] = [];
@@ -111,6 +172,7 @@ export function decodeMarketTransaction(raw: unknown, signature: string, market:
   if (message.addressTableLookups?.length && !tx.meta.loadedAddresses) throw new Error("LOOKUP_ADDRESSES_MISSING");
   const keys = [...message.accountKeys, ...(tx.meta.loadedAddresses?.writable ?? []), ...(tx.meta.loadedAddresses?.readonly ?? [])];
   const childrenByOuter = new Map(tx.meta.innerInstructions?.map(({ index, instructions }) => [index, instructions]));
+  const eventLogs = decodeMurmurEventLogs(tx.meta.logMessages, market.marketRecordPda);
   function read(call: Instruction, outer: number, inner: number, children: Instruction[]) {
     const program = keys[call.programIdIndex];
     if (program !== predict.programId && program !== MURMUR_PROGRAM_ID) return;
@@ -121,6 +183,44 @@ export function decodeMarketTransaction(raw: unknown, signature: string, market:
     if (program === MURMUR_PROGRAM_ID) {
       if (matches(data, MURMUR_DISCRIMINATORS.ixCreateMarket) && market.marketRecordPda && accounts.includes(market.marketRecordPda)) {
         result.events.push({ ...event, kind: "MARKET_REGISTERED" });
+      } else if (accounts[1] === market.marketRecordPda) {
+        const murmur = MURMUR_DISCRIMINATORS;
+        const kind = [
+          [murmur.ixSubmitOracleVote, "ORACLE_VOTE_SUBMITTED"], [murmur.ixChallengeResolution, "CHALLENGE_BOND_DEPOSITED"],
+          [murmur.ixResolveChallenge, "CHALLENGE_REVIEWED"], [murmur.ixEscalateExpired, "RESOLUTION_ESCALATED"],
+          [murmur.ixFinalizeResolution, "MARKET_SETTLED"], [murmur.ixClaimChallengeBond, "CHALLENGE_BOND_WITHDRAWN"],
+        ] as const;
+        const current = kind.find(([discriminator]) => matches(data, discriminator))?.[1];
+        if (current) {
+          const outcome = ["UNSET", "YES", "NO", "UNKNOWN"][data[8] ?? -1];
+          const payload: Record<string, string> = {};
+          let resolvedKind: string = current;
+          if (current === "ORACLE_VOTE_SUBMITTED" && data.length === 73 && outcome) {
+            Object.assign(payload, { outcome, rulesHash: data.subarray(9, 41).toString("hex"), evidenceHash: data.subarray(41, 73).toString("hex") });
+            const proposed = eventLogs.find((item) => item.kind === "RESOLUTION_PROPOSED");
+            if (proposed) {
+              Object.assign(payload, { quorumReached: "true", proposedOutcome: proposed.payload.outcome ?? "", challengeDeadline: proposed.payload.challengeDeadline ?? "" });
+            }
+          } else if (current === "CHALLENGE_REVIEWED" && data.length === 41 && outcome) {
+            Object.assign(payload, { outcome, evidenceHash: data.subarray(9, 41).toString("hex") });
+          } else if (current === "CHALLENGE_BOND_DEPOSITED" && data.length === 40) {
+            payload.evidenceHash = data.subarray(8).toString("hex");
+          } else if (current === "RESOLUTION_ESCALATED") {
+            const escalated = eventLogs.find((item) => item.kind === "APPEAL_TIMEOUT" || item.kind === "RESOLUTION_ESCALATED");
+            if (escalated) {
+              resolvedKind = escalated.kind;
+              Object.assign(payload, escalated.payload);
+            }
+          } else if (current === "CHALLENGE_BOND_WITHDRAWN") {
+            if (accounts[6]) payload.beneficiary = accounts[6];
+            const claimed = eventLogs.find((item) => item.kind === "CHALLENGE_BOND_REFUNDED" || item.kind === "CHALLENGE_BOND_FORFEITED");
+            if (claimed) {
+              resolvedKind = claimed.kind;
+              Object.assign(payload, claimed.payload);
+            }
+          }
+          result.events.push({ ...event, kind: resolvedKind, payload });
+        }
       }
       return;
     }

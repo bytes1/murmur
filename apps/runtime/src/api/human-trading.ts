@@ -10,6 +10,7 @@ import {
   SOLANA_DEVNET_GENESIS_HASH, SOLANA_MAX_LEGACY_TX_BYTES, decodeSplTokenAccountAmount,
 } from "@murmur/solana/client";
 import { encodeBase58 } from "@murmur/solana/server";
+import { verifyGovernedMarket } from "../trading/market";
 import type { RuntimeConfig } from "../config";
 
 const publicKeyText = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
@@ -166,11 +167,19 @@ export function createHumanTradingApp(deps: TradingDeps) {
   async function protectedMarket(op: Exclude<Operation, { kind: "faucet" }>) {
     const market = await db.prisma.market.findFirst({
       where: { ...publicMarketWhere(op.kind === "claim" ? undefined : config.appStage), id: op.marketId },
+      include: { proposal: { select: { canonicalRulesText: true, resolutionRulesJson: true, selectedMechanism: true } } },
     });
     if (!market) throw new TradingProblem("Market unavailable for this action.", 404);
     if (market.collateralMint !== PREDICT_DEVNET_CONFIG.collateralMint) throw new TradingProblem("Unexpected devnet collateral.", 503);
     if (op.kind === "swap" && (market.onchainStatus !== "OPEN" || market.tradingEndAtUtc.getTime() <= Date.now())) {
       throw new TradingProblem("Trading has closed for this market.", 409);
+    }
+    if (op.kind === "swap" && market.marketRecordPda) {
+      const record = await verifyGovernedMarket(rpc, market).catch(() => null);
+      if (!record) throw new TradingProblem("Market governance could not be verified.", 503);
+      if (record.oracleMembers.some((member) => member.toBase58() === op.wallet) || record.appealAuthority.toBase58() === op.wallet) {
+        throw new TradingProblem("Assigned council and appeal wallets cannot trade this market through Murmur.", 403);
+      }
     }
     return market;
   }

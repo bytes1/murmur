@@ -215,7 +215,7 @@ async function main() {
       Uint8Array.from(JSON.parse(readFileSync(mintAuthPath, "utf8"))),
     );
 
-    const admin = Keypair.generate();
+    const admin = mintAuth;
     const attester = Keypair.generate();
     const appealAuthority = Keypair.generate();
     const treasuryWallet = Keypair.generate();
@@ -229,7 +229,6 @@ async function main() {
 
     await Promise.all([
       airdropAndConfirm(rpc, mintAuth.publicKey, 5_000_000_000),
-      airdropAndConfirm(rpc, admin.publicKey, 5_000_000_000),
       airdropAndConfirm(rpc, attester.publicKey, 2_000_000_000),
       airdropAndConfirm(rpc, outsider.publicKey, 2_000_000_000),
       airdropAndConfirm(rpc, atlas.publicKey, 5_000_000_000),
@@ -314,10 +313,13 @@ async function main() {
     if (fakeAttRes.ok) throw new Error("Expected non-attester upsert to be rejected!");
     console.log("  OK unauthorized upsert_agent_attestation rejected");
 
-    // Valid rev 1 for Atlas (CREATE) & Bull (TRADE)
+    // Local validator fixtures for creator, trader and assigned council.
     for (const [label, kp, cap] of [
       ["atlas", atlas, AGENT_CAPABILITY_BITS.CREATE],
       ["bull", bull, AGENT_CAPABILITY_BITS.TRADE],
+      ["oracle-alpha", oracleAlpha, AGENT_CAPABILITY_BITS.VOTE],
+      ["oracle-beta", oracleBeta, AGENT_CAPABILITY_BITS.VOTE],
+      ["oracle-gamma", oracleGamma, AGENT_CAPABILITY_BITS.VOTE],
     ] as const) {
       const attIx = buildUpsertAgentAttestationInstruction({
         payer: attester.publicKey,

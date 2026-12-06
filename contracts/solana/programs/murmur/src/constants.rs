@@ -16,6 +16,8 @@ pub const SPL_TOKEN_PROGRAM_ID: Pubkey =
 pub const ASSOCIATED_TOKEN_PROGRAM_ID: Pubkey =
     pubkey!("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 
+pub const UPGRADEABLE_LOADER_ID: Pubkey = pubkey!("BPFLoaderUpgradeab1e11111111111111111111111");
+
 /// Official PREDICT devnet mUSDC collateral mint (6 decimals).
 pub const DEVNET_MUSDC_MINT: Pubkey =
     pubkey!("3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ");
@@ -65,5 +67,6 @@ pub const MIN_MARKET_DURATION_SECONDS: i64 = 300;
 pub const MAX_MARKET_NAME_UTF8_BYTES: usize = 64;
 pub const MIN_WINDOW_SECONDS: i64 = 60;
 pub const MAX_WINDOW_SECONDS: i64 = 7 * 24 * 60 * 60;
+pub const MAX_NEW_CHALLENGE_BOND_MICRO: u64 = 1_000_000_000;
 pub const MIN_AUTHORITY_FUND_LAMPORTS: u64 = 10_000_000; // 0.01 SOL floor
 pub const HARD_MAX_AUTHORITY_FUND_LAMPORTS: u64 = 200_000_000; // 0.20 SOL hard cap

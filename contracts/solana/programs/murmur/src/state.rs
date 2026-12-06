@@ -446,10 +446,9 @@ mod tests {
         assert_eq!(decoded_c.amount, 10_000_000);
         assert_eq!(decoded_c.bond_entitlement, BondEntitlement::Pending);
 
-        println!("FIXTURE_PROTOCOL_CONFIG_HEX={}", to_hex(&buf));
-        println!("FIXTURE_AGENT_ATTESTATION_HEX={}", to_hex(&att_buf));
-        println!("FIXTURE_MARKET_RECORD_HEX={}", to_hex(&m_buf));
-        println!("FIXTURE_ORACLE_VOTE_HEX={}", to_hex(&v_buf));
-        println!("FIXTURE_CHALLENGE_RECORD_HEX={}", to_hex(&c_buf));
+        let fixtures = include_str!("../../../tests/fixtures/part04-account-fixtures.json");
+        for bytes in [&buf, &att_buf, &m_buf, &v_buf, &c_buf] {
+            assert!(fixtures.contains(&to_hex(bytes)), "serialized account differs from Part 04 fixture");
+        }
     }
 }

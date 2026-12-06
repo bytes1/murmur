@@ -137,12 +137,19 @@ export type MarketDetail = Omit<MarketOverview, "proposal" | "snapshot"> & {
   sourceEvent?: { providerId: string; title: string } | null;
   initialPrice?: { yesPriceBps: number; noPriceBps: number } | null;
   description: string; proposer: Creator & { concordiumStatus: string; concordiumVerifiedAt: string | null }; rulesHash: string; canonicalRulesText: string; mechanism: string;
-  oracleStatus: string | null;
+  marketRecordPda?: string | null;
   resolutionRules: unknown; collateralMint: string; authorityAddress: string;
   history: PriceSample[];
   live: null | { yesPriceBps: number; noPriceBps: number; resolvedOutcome: OutcomeSide | null; liquidityMicro: string; tradingEndAtUnix: number; slot: number };
   trades: Array<{ signature: string; instructionIndex: number; innerInstructionIndex?: number; direction: string;
     amountInMicro: string; amountOutMicro: string; executedAtUtc: string; actorClass?: string; agentId?: string | null; feeMicro?: string }>;
+};
+export type MarketOracleState = {
+  status: string; marketRecord: string; settlement: "PENDING" | "VERIFIED" | "MISMATCH"; finalOutcome: OutcomeSide | null;
+  quorum: number; council: string[]; tallies: { yes: number; no: number; unknown: number };
+  proposedOutcome: OutcomeSide | null; proposedAt: string | null; challengeDeadline: string | null;
+  initialVoteDeadline: string | null; appealAuthority: string; appealDeadline: string | null; challengeBondMicro: string;
+  challenge: { address: string; reviewOutcome: string | null; bond: { amountMicro: string; disposition: string; eligible: boolean; claimed: boolean } } | null;
 };
 export type Quote = {
   side: OutcomeSide; action: TradeAction; amountInMicro: string; expectedOutMicro: string;

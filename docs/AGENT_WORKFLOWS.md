@@ -40,3 +40,6 @@ Market publication stores the funded state, opening snapshot and `market.funded_
 ## Part 09 trading and indexing
 
 `murmur.trade.bull` and `murmur.trade.bear` evaluate independently. `murmur.trade.execute` advances a named decision. `murmur.trade.recover` reconciles signed work and expires stale unsigned work. The index sweep and market workers handle finalized chain receipts separately from trade execution. Keep the runtime execution switch disabled until the documented release gates are met. See [trading and QA policy](TRADING_AGENTS.md) and [indexer persistence and read APIs](INDEXER.md).
+## Part 10 contract handoff
+
+Use the committed rules and `/api/markets/<id>/oracle` for authoritative deadlines, council, votes, challenge and settlement. Review the typed builders, fixed payout destinations and original-signature reconciliation in the [oracle contract runbook](ORACLE_CONTRACT.md). Scheduling, evidence retrieval and autonomous oracle signing are Part 11 work.

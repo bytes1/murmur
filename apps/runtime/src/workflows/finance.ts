@@ -9,7 +9,7 @@ import {
   PublicKey, SOLANA_DEVNET_GENESIS_HASH, Transaction, buildCreateMarketInstructions, buildPredictDepositLiquidityInstructions,
   decodeBase64ToBytes, decodeProtocolConfigAccount, decodeSplTokenAccountAmount,
   derivePredictAta, deriveProtocolConfigPda, encodeBytesToBase64,
-  estimateCreateMarketAuthorityRentLamports, hexToFixedBytes32, type TransactionInstruction,
+  estimateCreateMarketAuthorityRentLamports, fitSplitPayerMarketName, hexToFixedBytes32, type TransactionInstruction,
 } from "@murmur/solana/client";
 import { deriveSolanaKeypairFromMasterSeed } from "@murmur/solana/server";
 import type { BootAssertionResult } from "../agents/boot-assertions";
@@ -140,7 +140,7 @@ export function createFinancialWorkflow(input: {
     const plan = buildCreateMarketInstructions({ payer: trust.mint.wallet, creator: trust.atlas.wallet,
       marketSeed, marketId: deriveDeterministicMarketIdFromSeed(marketSeed),
       endTsUnix: proposal.tradingEndAtUtc.getTime() / 1000, observationTsUnix: proposal.observationAtUtc.getTime() / 1000,
-      name: proposal.upstreamShortName, initialPriceBps: proposal.initialProbabilityBps,
+      name: fitSplitPayerMarketName(proposal.upstreamShortName, !trust.mint.wallet.equals(trust.atlas.wallet)), initialPriceBps: proposal.initialProbabilityBps,
       rulesHash: hexToFixedBytes32(proposal.rulesHash, "rulesHash"), oracleMembers: trust.oracles,
       authorityFundLamports: rent.fundedLamports, isQaMarket: runtime.appStage === "qa" });
     async function fee(instructions: readonly TransactionInstruction[]) {

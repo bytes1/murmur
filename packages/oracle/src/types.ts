@@ -37,6 +37,51 @@ export const UI_WORKFLOW_STAGES = [
 
 export type UiWorkflowStage = (typeof UI_WORKFLOW_STAGES)[number];
 
+export type OracleChainPhase = UiWorkflowStage | "NO_QUORUM_DEADLINE_PASSED";
+
+/**
+ * Canonical Part 10 on-chain oracle activity event kinds prepared for
+ * Part 11 settlement workflows and Part 12 live village synchronization.
+ */
+export const ORACLE_ACTIVITY_EVENT_KINDS = Object.freeze([
+  "ORACLE_VOTE_SUBMITTED",
+  "ORACLE_QUORUM_REACHED",
+  "RESOLUTION_PROPOSED",
+  "CHALLENGE_SUBMITTED",
+  "CHALLENGE_BOND_DEPOSITED",
+  "CHALLENGE_REVIEWED",
+  "APPEAL_TIMEOUT",
+  "RESOLUTION_ESCALATED",
+  "RESOLUTION_FINALIZED",
+  "MARKET_SETTLED",
+  "CHALLENGE_BOND_REFUNDED",
+  "CHALLENGE_BOND_FORFEITED",
+] as const);
+
+export type OracleActivityEventKind =
+  (typeof ORACLE_ACTIVITY_EVENT_KINDS)[number];
+
+export interface OracleActivityEventPayload {
+  readonly kind: OracleActivityEventKind;
+  readonly marketId: string;
+  readonly actorWallet: string | null;
+  readonly agentId: string | null;
+  readonly occurredAtUtc: string;
+  readonly onchainState: string;
+  readonly summary: string;
+  readonly txSignature: string;
+  readonly metadata: Readonly<Record<string, string>>;
+}
+
+/** Clock-derived phases stay separate from persisted transitions. Use the Solana Clock account. */
+export function deriveOracleChainPhase(status: OnchainMarketStatus, clock: bigint, deadlines: {
+  endTs: bigint; observationTs: bigint; initialVoteDeadline: bigint;
+}): OracleChainPhase {
+  if (status !== "OPEN" || clock < deadlines.endTs) return status;
+  if (clock < deadlines.observationTs) return "AWAITING_EVIDENCE";
+  return clock < deadlines.initialVoteDeadline ? "VOTING" : "NO_QUORUM_DEADLINE_PASSED";
+}
+
 export interface EvidenceRecord {
   readonly id: string;
   readonly marketId: string;

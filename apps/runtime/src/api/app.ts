@@ -29,6 +29,7 @@ import { createHumanTradingApp, publicMarketWhere, marketReference, readMarketSt
 import { createTradingAnalyticsApp, marketTradeTotals } from "../trading/analytics";
 import type { TradingConfig } from "../trading/config";
 import { createTrustAndAdminRoutes } from "./trust-routes";
+import { readOracleState } from "./oracle-state";
 
 export interface RuntimeDependencyProbe {
   getOrbitFlareStatus(): Promise<{
@@ -436,6 +437,22 @@ export function createRuntimeApp(params: {
     );
   }
 
+  app.get("/api/markets/:id/oracle", async (c) => {
+    const id = c.req.param("id");
+    if (!/^[a-zA-Z0-9_-]{1,88}$/.test(id)) return c.json({ error: "Market not found" }, 404);
+    const market = await db.prisma.market.findFirst({ where: { ...publicMarketWhere(config.appStage), marketRecordPda: { not: null },
+      OR: [{ id }, { chainAddress: id }, { upstreamMarketId: id }] }, include: {
+      proposal: { select: { canonicalRulesText: true, resolutionRulesJson: true, selectedMechanism: true } },
+    } });
+    if (!market) return c.json({ error: "On-chain oracle record unavailable" }, 404);
+    try {
+      const oracle = await readOracleState(serverRpc, market);
+      return c.json({ oracle }, 200, { "Cache-Control": "public, max-age=8" });
+    } catch {
+      return c.json({ error: "On-chain oracle state could not be verified" }, 503);
+    }
+  });
+
   app.get("/api/markets/:id", async (c) => {
     const id = c.req.param("id");
     const market = await db.prisma.market.findFirst({
@@ -457,7 +474,6 @@ export function createRuntimeApp(params: {
             proposerAgent: { select: { id: true, name: true, kind: true, capability: true, solanaPublicKey: true, concordiumStatus: true, concordiumVerifiedAt: true, active: true, concordiumTokenId: true, cardUrl: true } },
           },
         },
-        resolution: { select: { status: true } },
         priceSnapshots: { take: 250, orderBy: { capturedAtUtc: "desc" }, select: { yesPriceBps: true, noPriceBps: true, capturedAtUtc: true } },
         trades: { where: { confirmation: "FINALIZED" }, take: 25, orderBy: { executedAtUtc: "desc" }, select: {
           signature: true, instructionIndex: true, innerInstructionIndex: true, direction: true, amountInMicro: true,
@@ -498,7 +514,6 @@ export function createRuntimeApp(params: {
         resolutionRules: market.proposal.resolutionRulesJson,
         sourceEvent: market.proposal.sourceEvent,
         initialPrice,
-        oracleStatus: market.resolution?.status ?? null,
         tradingEndAtUtc: market.tradingEndAtUtc.toISOString(),
         observationAtUtc: market.observationAtUtc.toISOString(),
         stage: market.stage,

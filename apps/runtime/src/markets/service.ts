@@ -31,6 +31,7 @@ import {
   deriveCreateMarketAccounts,
   derivePredictLpPositionPda,
   MURMUR_AUTHORITY_MODE,
+  fitSplitPayerMarketName,
   estimateCreateMarketAuthorityRentLamports,
   hexToFixedBytes32,
   type HttpConfirmationPolicy,
@@ -301,6 +302,10 @@ export class GovernedMarketService {
     const marketSeedHex = Buffer.from(marketSeedBytes).toString("hex");
     const upstreamMarketId = deriveDeterministicMarketIdFromSeed(marketSeedBytes);
     const payerKeypair = req.payerKeypair ?? req.creatorKeypair;
+    const upstreamShortName = fitSplitPayerMarketName(
+      req.upstreamShortName,
+      !payerKeypair.publicKey.equals(req.creatorKeypair.publicKey),
+    );
 
     const derived = deriveCreateMarketAccounts({
       creator: req.creatorKeypair.publicKey,
@@ -345,7 +350,7 @@ export class GovernedMarketService {
         proposerAgentId: req.proposerAgentId,
         category: req.category,
         title: req.title,
-        upstreamShortName: req.upstreamShortName,
+        upstreamShortName,
         description: req.description,
         tradingEndAtUtc: req.tradingEndAtUtc,
         observationAtUtc: req.observationAtUtc,
@@ -379,7 +384,7 @@ export class GovernedMarketService {
       marketId: upstreamMarketId,
       endTsUnix: Math.floor(req.tradingEndAtUtc.getTime() / 1_000),
       observationTsUnix: Math.floor(req.observationAtUtc.getTime() / 1_000),
-      name: req.upstreamShortName,
+      name: upstreamShortName,
       initialPriceBps: req.initialProbabilityBps,
       rulesHash: hexToFixedBytes32(req.rulesHashHex, "rulesHashHex"),
       oracleMembers: [
@@ -461,7 +466,7 @@ export class GovernedMarketService {
         vaultAddress: derived.vaultPda.toBase58(),
         category: req.category,
         title: req.title,
-        upstreamShortName: req.upstreamShortName,
+        upstreamShortName,
         rulesHash: req.rulesHashHex,
         tradingEndAtUtc: req.tradingEndAtUtc,
         observationAtUtc: req.observationAtUtc,

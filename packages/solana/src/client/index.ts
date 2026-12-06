@@ -13,5 +13,6 @@ export * from "./http-rpc";
 export * from "./murmur-pda";
 export * from "./predict";
 export * from "./murmur-ix";
+export * from "./murmur-governance";
 export type { Murmur as MurmurProgramIdl } from "./generated/murmur";
 export { default as MURMUR_PROGRAM_IDL } from "./generated/murmur.json";

@@ -58,10 +58,36 @@ pub enum MurmurError {
     InvalidChallengeWindow,
     #[msg("Vote or appeal window is outside safe bounds")]
     InvalidLifecycleWindow,
-    #[msg("Challenge bond amount must be strictly positive")]
+    #[msg("Challenge bond amount is outside the allowed base-unit bounds")]
     InvalidChallengeBond,
     #[msg("Arithmetic overflow or underflow")]
     MathOverflow,
     #[msg("Invalid winning side for upstream resolution")]
     InvalidWinningSide,
+    #[msg("Market policy is incompatible with this governance version")]
+    InvalidMarketPolicy,
+    #[msg("This governance action is unavailable in the current lifecycle state")]
+    InvalidOracleState,
+    #[msg("The governance deadline has passed or has not yet been reached")]
+    OracleDeadline,
+    #[msg("Vote, challenge or review evidence commitment must be nonzero")]
+    InvalidEvidenceHash,
+    #[msg("The signer is not an assigned voter")]
+    OracleNotAssigned,
+    #[msg("The committed proposal or review does not authorize a binary outcome")]
+    InvalidOracleOutcome,
+    #[msg("Challenge account or immutable challenge policy does not match the market")]
+    InvalidChallengeRecord,
+    #[msg("Challenge bond cannot currently be withdrawn")]
+    BondUnavailable,
+    #[msg("Challenge bond has already been withdrawn")]
+    BondAlreadyClaimed,
+    #[msg("Incorrect or invalid collateral token account")]
+    InvalidBondTokenAccount,
+    #[msg("Incorrect challenge bond beneficiary")]
+    InvalidBondBeneficiary,
+    #[msg("The protocol treasury is immutable")]
+    ImmutableTreasury,
+    #[msg("The upstream PREDICT market state does not match the committed market")]
+    UpstreamMarketMismatch,
 }

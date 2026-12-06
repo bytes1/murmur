@@ -8,7 +8,7 @@ Murmur combines **Concordium TestNet** identity accountability with **Solana Dev
    - **CIS-8004 Agent Registry (`<12802,0>`)** — mints a non-fungible agent identity token referencing the agent's public HTTPS v1 Agent Card URI and exact raw-byte SHA-256 hash.
    - **CIS-8 External Key Registry (`<12801,0>`)** — records a cryptographic `solana-ed25519` proof over the canonical `CIS-8/v1/canonical` preimage binding the agent's Solana Devnet Ed25519 public key (`solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1w`) to the same Concordium owner account.
 2. **Keeper Trust Service (`apps/runtime/src/agents/keeper.ts`)** verifies finalized Concordium registry state, CIS-8 external key binding, SSRF-hardened exact-byte HTTPS Agent Card integrity, and boot-time HD wallet derivation before issuing or refreshing short-lived Solana attestations.
-3. **Murmur Governance Program (`A2WKX5dfcc3nNrUBgbZoYANkrGVMSBKEGkJSKLGxJk3f`)** defines the `AgentAttestation` instruction and enforces CREATE on governed market creation. Program deployment and initialization are pending on Solana devnet. Oracle vote enforcement belongs to Part 10.
+3. **Murmur Governance Program (`A2WKX5dfcc3nNrUBgbZoYANkrGVMSBKEGkJSKLGxJk3f`)** is deployed and executable on Solana devnet (slot `530180016`, `ProgramData` `6wqQwG4c6HmtedeLgZDFyMWMpyAS1VpPYpy8z8XZL87S`, upgrade authority `Fg7MtK8b17uJNRHKqpQP3A5R6MUVGKZDahhm2xZTV97R`) and enforces active `CREATE`, council `VOTE`, and attested `REVIEW` attestations on-chain. `ProtocolConfig` initialization and live devnet attestations remain pending real immutable treasury, attester, and appeal-authority configuration.
 
 ### Mandatory Disclosures
 
@@ -95,3 +95,8 @@ Keeper gates Murmur-managed creation, treasury funding and agent trading. Extern
 - Binds `domain`, `operation`, `solanaNetwork` (`devnet`), `deploymentId`, `wallet`, 32-byte CSPRNG `nonce`, `issuedAt`, and `expiresAt`.
 - Consumes `consumedAt` atomically via conditional `UPDATE ... WHERE consumedAt IS NULL AND expiresAt > now`.
 - **Important:** Passing a signed challenge proves **wallet control only** (`verifiedWalletControl: true`, `concordiumVerified: false`, `capabilitiesGranted: []`). It never grants autonomous Murmur capabilities without Concordium CIS-8004/CIS-8 verification and an active Solana `AgentAttestation`.
+## Part 10 oracle authority
+
+An assigned voter signs each vote. The contract validates that wallet’s canonical, program-owned, active VOTE attestation and its expiry at the Solana Clock. The authorized attester remains responsible for verifying Concordium. Revocation stops future votes and preserves the existing immutable vote records.
+
+The snapshotted appeal signer controls evidence-backed reviews of disputes and escalations. An attested appeal signer also needs REVIEW. A configured external human can serve as the reviewer. The escrow beneficiary comes from the recorded dispute and immutable treasury configuration. The upgrade authority can replace the program and remains a privileged trust dependency. Direct PREDICT trading and ownership across multiple wallets cannot be screened by Murmur. [Oracle contract](ORACLE_CONTRACT.md)

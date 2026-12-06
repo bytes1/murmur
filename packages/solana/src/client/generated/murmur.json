@@ -8,13 +8,385 @@
   },
   "instructions": [
     {
+      "name": "challenge_resolution",
+      "discriminator": [
+        5,
+        230,
+        48,
+        100,
+        46,
+        252,
+        35,
+        119
+      ],
+      "accounts": [
+        {
+          "name": "challenger",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "market_record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116,
+                  95,
+                  114,
+                  101,
+                  99,
+                  111,
+                  114,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market_record.market_seed",
+                "account": "MarketRecord"
+              }
+            ]
+          }
+        },
+        {
+          "name": "challenge_record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  104,
+                  97,
+                  108,
+                  108,
+                  101,
+                  110,
+                  103,
+                  101,
+                  95,
+                  114,
+                  101,
+                  99,
+                  111,
+                  114,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market_record"
+              }
+            ]
+          }
+        },
+        {
+          "name": "challenger_collateral",
+          "writable": true
+        },
+        {
+          "name": "bond_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  110,
+                  100,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market_record"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bond_vault_authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  110,
+                  100,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market_record"
+              }
+            ]
+          }
+        },
+        {
+          "name": "collateral_mint",
+          "address": "3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "evidence_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "claim_challenge_bond",
+      "discriminator": [
+        124,
+        78,
+        29,
+        182,
+        108,
+        148,
+        167,
+        124
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "market_record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116,
+                  95,
+                  114,
+                  101,
+                  99,
+                  111,
+                  114,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market_record.market_seed",
+                "account": "MarketRecord"
+              }
+            ]
+          }
+        },
+        {
+          "name": "challenge_record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  104,
+                  97,
+                  108,
+                  108,
+                  101,
+                  110,
+                  103,
+                  101,
+                  95,
+                  114,
+                  101,
+                  99,
+                  111,
+                  114,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market_record"
+              }
+            ]
+          }
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "bond_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  110,
+                  100,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market_record"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bond_vault_authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  110,
+                  100,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market_record"
+              }
+            ]
+          }
+        },
+        {
+          "name": "beneficiary"
+        },
+        {
+          "name": "beneficiary_collateral",
+          "writable": true
+        },
+        {
+          "name": "collateral_mint",
+          "address": "3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "create_market",
       "docs": [
         "Creates a governed PREDICT pm-AMM binary market owned by Murmur's per-market zero-data",
         "System Program-owned signer PDA (`[b\"market_authority\", market_seed]`) and atomically",
         "initializes the frozen `MarketRecord` PDA (`[b\"market_record\", market_seed]`).",
         "",
-        "Does NOT initialize a challenge bond vault; lazy bond vault initialization is deferred to Part 10."
+        "The challenge path creates its own escrow vault if it is needed."
       ],
       "discriminator": [
         103,
@@ -216,6 +588,15 @@
         {
           "name": "rent",
           "address": "SysvarRent111111111111111111111111111111111"
+        },
+        {
+          "name": "oracle_alpha_attestation"
+        },
+        {
+          "name": "oracle_beta_attestation"
+        },
+        {
+          "name": "oracle_gamma_attestation"
         }
       ],
       "args": [
@@ -228,6 +609,214 @@
           }
         }
       ]
+    },
+    {
+      "name": "escalate_expired",
+      "discriminator": [
+        110,
+        82,
+        6,
+        13,
+        252,
+        21,
+        229,
+        17
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "signer": true
+        },
+        {
+          "name": "market_record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116,
+                  95,
+                  114,
+                  101,
+                  99,
+                  111,
+                  114,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market_record.market_seed",
+                "account": "MarketRecord"
+              }
+            ]
+          }
+        },
+        {
+          "name": "challenge_record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  104,
+                  97,
+                  108,
+                  108,
+                  101,
+                  110,
+                  103,
+                  101,
+                  95,
+                  114,
+                  101,
+                  99,
+                  111,
+                  114,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market_record"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "finalize_resolution",
+      "discriminator": [
+        191,
+        74,
+        94,
+        214,
+        45,
+        150,
+        152,
+        125
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "signer": true
+        },
+        {
+          "name": "market_record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116,
+                  95,
+                  114,
+                  101,
+                  99,
+                  111,
+                  114,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market_record.market_seed",
+                "account": "MarketRecord"
+              }
+            ]
+          }
+        },
+        {
+          "name": "challenge_record",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  104,
+                  97,
+                  108,
+                  108,
+                  101,
+                  110,
+                  103,
+                  101,
+                  95,
+                  114,
+                  101,
+                  99,
+                  111,
+                  114,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market_record"
+              }
+            ]
+          }
+        },
+        {
+          "name": "market_authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market_record.market_seed",
+                "account": "MarketRecord"
+              }
+            ]
+          }
+        },
+        {
+          "name": "upstream_market",
+          "writable": true
+        },
+        {
+          "name": "predict_program",
+          "address": "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y"
+        }
+      ],
+      "args": []
     },
     {
       "name": "initialize_config",
@@ -282,6 +871,87 @@
         {
           "name": "system_program",
           "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "program_data",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  134,
+                  27,
+                  234,
+                  33,
+                  53,
+                  33,
+                  236,
+                  26,
+                  202,
+                  89,
+                  122,
+                  121,
+                  31,
+                  202,
+                  188,
+                  98,
+                  189,
+                  101,
+                  47,
+                  186,
+                  97,
+                  171,
+                  25,
+                  225,
+                  43,
+                  186,
+                  90,
+                  116,
+                  130,
+                  230,
+                  191,
+                  222
+                ]
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                2,
+                168,
+                246,
+                145,
+                78,
+                136,
+                161,
+                176,
+                226,
+                16,
+                21,
+                62,
+                247,
+                99,
+                174,
+                43,
+                0,
+                194,
+                185,
+                61,
+                22,
+                193,
+                36,
+                210,
+                192,
+                83,
+                122,
+                16,
+                4,
+                128,
+                0,
+                0
+              ]
+            }
+          }
         }
       ],
       "args": [
@@ -291,6 +961,289 @@
             "defined": {
               "name": "InitializeConfigArgs"
             }
+          }
+        }
+      ]
+    },
+    {
+      "name": "resolve_challenge",
+      "discriminator": [
+        81,
+        191,
+        124,
+        119,
+        131,
+        248,
+        157,
+        109
+      ],
+      "accounts": [
+        {
+          "name": "reviewer",
+          "signer": true
+        },
+        {
+          "name": "market_record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116,
+                  95,
+                  114,
+                  101,
+                  99,
+                  111,
+                  114,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market_record.market_seed",
+                "account": "MarketRecord"
+              }
+            ]
+          }
+        },
+        {
+          "name": "challenge_record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  104,
+                  97,
+                  108,
+                  108,
+                  101,
+                  110,
+                  103,
+                  101,
+                  95,
+                  114,
+                  101,
+                  99,
+                  111,
+                  114,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market_record"
+              }
+            ]
+          }
+        },
+        {
+          "name": "reviewer_attestation",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  103,
+                  101,
+                  110,
+                  116,
+                  95,
+                  97,
+                  116,
+                  116,
+                  101,
+                  115,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "reviewer"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "outcome",
+          "type": {
+            "defined": {
+              "name": "OutcomeChoice"
+            }
+          }
+        },
+        {
+          "name": "evidence_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "submit_oracle_vote",
+      "discriminator": [
+        216,
+        118,
+        75,
+        24,
+        237,
+        248,
+        85,
+        209
+      ],
+      "accounts": [
+        {
+          "name": "voter",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "market_record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116,
+                  95,
+                  114,
+                  101,
+                  99,
+                  111,
+                  114,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market_record.market_seed",
+                "account": "MarketRecord"
+              }
+            ]
+          }
+        },
+        {
+          "name": "voter_attestation",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  103,
+                  101,
+                  110,
+                  116,
+                  95,
+                  97,
+                  116,
+                  116,
+                  101,
+                  115,
+                  116,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "voter"
+              }
+            ]
+          }
+        },
+        {
+          "name": "oracle_vote",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  97,
+                  99,
+                  108,
+                  101,
+                  95,
+                  118,
+                  111,
+                  116,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market_record"
+              },
+              {
+                "kind": "account",
+                "path": "voter"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "outcome",
+          "type": {
+            "defined": {
+              "name": "OutcomeChoice"
+            }
+          }
+        },
+        {
+          "name": "rules_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "evidence_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
           }
         }
       ]
@@ -481,6 +1434,19 @@
       ]
     },
     {
+      "name": "ChallengeRecord",
+      "discriminator": [
+        226,
+        106,
+        205,
+        134,
+        142,
+        29,
+        8,
+        81
+      ]
+    },
+    {
       "name": "MarketRecord",
       "discriminator": [
         94,
@@ -491,6 +1457,19 @@
         177,
         170,
         100
+      ]
+    },
+    {
+      "name": "OracleVote",
+      "discriminator": [
+        11,
+        96,
+        183,
+        172,
+        9,
+        209,
+        48,
+        242
       ]
     },
     {
@@ -519,6 +1498,32 @@
         238,
         203,
         231
+      ]
+    },
+    {
+      "name": "ChallengeBondClaimed",
+      "discriminator": [
+        123,
+        62,
+        86,
+        74,
+        132,
+        143,
+        119,
+        219
+      ]
+    },
+    {
+      "name": "ChallengeSubmitted",
+      "discriminator": [
+        131,
+        3,
+        237,
+        209,
+        8,
+        77,
+        161,
+        132
       ]
     },
     {
@@ -558,6 +1563,71 @@
         84,
         6,
         58
+      ]
+    },
+    {
+      "name": "MarketSettled",
+      "discriminator": [
+        237,
+        212,
+        22,
+        175,
+        201,
+        117,
+        215,
+        99
+      ]
+    },
+    {
+      "name": "OracleVoteSubmitted",
+      "discriminator": [
+        63,
+        48,
+        229,
+        18,
+        200,
+        75,
+        109,
+        17
+      ]
+    },
+    {
+      "name": "ResolutionEscalated",
+      "discriminator": [
+        196,
+        247,
+        61,
+        133,
+        155,
+        156,
+        53,
+        11
+      ]
+    },
+    {
+      "name": "ResolutionProposed",
+      "discriminator": [
+        209,
+        21,
+        193,
+        193,
+        218,
+        234,
+        131,
+        108
+      ]
+    },
+    {
+      "name": "ResolutionReviewed",
+      "discriminator": [
+        33,
+        38,
+        7,
+        76,
+        179,
+        70,
+        13,
+        32
       ]
     }
   ],
@@ -705,7 +1775,7 @@
     {
       "code": 6028,
       "name": "InvalidChallengeBond",
-      "msg": "Challenge bond amount must be strictly positive"
+      "msg": "Challenge bond amount is outside the allowed base-unit bounds"
     },
     {
       "code": 6029,
@@ -716,6 +1786,71 @@
       "code": 6030,
       "name": "InvalidWinningSide",
       "msg": "Invalid winning side for upstream resolution"
+    },
+    {
+      "code": 6031,
+      "name": "InvalidMarketPolicy",
+      "msg": "Market policy is incompatible with this governance version"
+    },
+    {
+      "code": 6032,
+      "name": "InvalidOracleState",
+      "msg": "This governance action is unavailable in the current lifecycle state"
+    },
+    {
+      "code": 6033,
+      "name": "OracleDeadline",
+      "msg": "The governance deadline has passed or has not yet been reached"
+    },
+    {
+      "code": 6034,
+      "name": "InvalidEvidenceHash",
+      "msg": "Vote, challenge or review evidence commitment must be nonzero"
+    },
+    {
+      "code": 6035,
+      "name": "OracleNotAssigned",
+      "msg": "The signer is not an assigned voter"
+    },
+    {
+      "code": 6036,
+      "name": "InvalidOracleOutcome",
+      "msg": "The committed proposal or review does not authorize a binary outcome"
+    },
+    {
+      "code": 6037,
+      "name": "InvalidChallengeRecord",
+      "msg": "Challenge account or immutable challenge policy does not match the market"
+    },
+    {
+      "code": 6038,
+      "name": "BondUnavailable",
+      "msg": "Challenge bond cannot currently be withdrawn"
+    },
+    {
+      "code": 6039,
+      "name": "BondAlreadyClaimed",
+      "msg": "Challenge bond has already been withdrawn"
+    },
+    {
+      "code": 6040,
+      "name": "InvalidBondTokenAccount",
+      "msg": "Incorrect or invalid collateral token account"
+    },
+    {
+      "code": 6041,
+      "name": "InvalidBondBeneficiary",
+      "msg": "Incorrect challenge bond beneficiary"
+    },
+    {
+      "code": 6042,
+      "name": "ImmutableTreasury",
+      "msg": "The protocol treasury is immutable"
+    },
+    {
+      "code": 6043,
+      "name": "UpstreamMarketMismatch",
+      "msg": "The upstream PREDICT market state does not match the committed market"
     }
   ],
   "types": [
@@ -835,6 +1970,226 @@
           },
           {
             "name": "TrustedSigner"
+          }
+        ]
+      }
+    },
+    {
+      "name": "BondEntitlement",
+      "docs": [
+        "Immutable beneficiary entitlement stored on `ChallengeRecord` so bond claims remain",
+        "payable after `FINALIZED` or `SETTLED` without ever relying on market status alone."
+      ],
+      "repr": {
+        "kind": "rust"
+      },
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Pending"
+          },
+          {
+            "name": "RefundChallenger"
+          },
+          {
+            "name": "ForfeitTreasury"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ChallengeBondClaimed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market_record",
+            "type": "pubkey"
+          },
+          {
+            "name": "beneficiary",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "entitlement",
+            "type": {
+              "defined": {
+                "name": "BondEntitlement"
+              }
+            }
+          },
+          {
+            "name": "claimed_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ChallengeRecord",
+      "docs": [
+        "Per-market bonded dispute record PDA (`[b\"challenge_record\", market_record]`).",
+        "Layout frozen in Part 04; lazy bond vault + handlers implemented in Part 10 upgrade."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "version",
+            "type": "u8"
+          },
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "challenger",
+            "type": "pubkey"
+          },
+          {
+            "name": "challenger_refund_ata",
+            "type": "pubkey"
+          },
+          {
+            "name": "bond_vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "evidence_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "submitted_at",
+            "type": "i64"
+          },
+          {
+            "name": "appeal_deadline",
+            "type": "i64"
+          },
+          {
+            "name": "review_outcome",
+            "type": {
+              "defined": {
+                "name": "ChallengeReviewOutcome"
+              }
+            }
+          },
+          {
+            "name": "review_evidence_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "reviewed_at",
+            "type": "i64"
+          },
+          {
+            "name": "bond_entitlement",
+            "type": {
+              "defined": {
+                "name": "BondEntitlement"
+              }
+            }
+          },
+          {
+            "name": "bond_claimed",
+            "type": "bool"
+          },
+          {
+            "name": "bond_claimed_at",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "bond_vault_bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ChallengeReviewOutcome",
+      "docs": [
+        "Frozen disposition recorded on `ChallengeRecord` during Part 10 appeal review / timeout."
+      ],
+      "repr": {
+        "kind": "rust"
+      },
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Pending"
+          },
+          {
+            "name": "UpheldProposal"
+          },
+          {
+            "name": "OverturnedToYes"
+          },
+          {
+            "name": "OverturnedToNo"
+          },
+          {
+            "name": "TimedOut"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ChallengeSubmitted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market_record",
+            "type": "pubkey"
+          },
+          {
+            "name": "challenger",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "appeal_deadline",
+            "type": "i64"
+          },
+          {
+            "name": "evidence_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "submitted_at",
+            "type": "i64"
           }
         ]
       }
@@ -1318,6 +2673,34 @@
       }
     },
     {
+      "name": "MarketSettled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market_record",
+            "type": "pubkey"
+          },
+          {
+            "name": "upstream_market",
+            "type": "pubkey"
+          },
+          {
+            "name": "outcome",
+            "type": {
+              "defined": {
+                "name": "OutcomeChoice"
+              }
+            }
+          },
+          {
+            "name": "settled_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
       "name": "MarketStatus",
       "docs": [
         "Frozen on-chain MarketRecord lifecycle status enum (spec v3.1 section 6.1 & 6.3).",
@@ -1350,6 +2733,110 @@
           },
           {
             "name": "Settled"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OracleVote",
+      "docs": [
+        "Immutable per-voter oracle vote PDA (`[b\"oracle_vote\", market_record, voter]`).",
+        "Layout frozen in Part 04; handler implemented in Part 10 upgrade on the same Program ID."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "version",
+            "type": "u8"
+          },
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "voter",
+            "type": "pubkey"
+          },
+          {
+            "name": "outcome",
+            "type": {
+              "defined": {
+                "name": "OutcomeChoice"
+              }
+            }
+          },
+          {
+            "name": "evidence_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "rules_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "submitted_at",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OracleVoteSubmitted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market_record",
+            "type": "pubkey"
+          },
+          {
+            "name": "voter",
+            "type": "pubkey"
+          },
+          {
+            "name": "outcome",
+            "type": {
+              "defined": {
+                "name": "OutcomeChoice"
+              }
+            }
+          },
+          {
+            "name": "evidence_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "rules_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "submitted_at",
+            "type": "i64"
           }
         ]
       }
@@ -1478,6 +2965,99 @@
                 "u8",
                 64
               ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "ResolutionEscalated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market_record",
+            "type": "pubkey"
+          },
+          {
+            "name": "appeal_timed_out",
+            "type": "bool"
+          },
+          {
+            "name": "escalated_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ResolutionProposed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market_record",
+            "type": "pubkey"
+          },
+          {
+            "name": "outcome",
+            "type": {
+              "defined": {
+                "name": "OutcomeChoice"
+              }
+            }
+          },
+          {
+            "name": "proposed_at",
+            "type": "i64"
+          },
+          {
+            "name": "challenge_deadline",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ResolutionReviewed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market_record",
+            "type": "pubkey"
+          },
+          {
+            "name": "reviewer",
+            "type": "pubkey"
+          },
+          {
+            "name": "outcome",
+            "type": {
+              "defined": {
+                "name": "OutcomeChoice"
+              }
+            }
+          },
+          {
+            "name": "evidence_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "reviewed_at",
+            "type": "i64"
+          },
+          {
+            "name": "bond_entitlement",
+            "type": {
+              "defined": {
+                "name": "BondEntitlement"
+              }
             }
           }
         ]

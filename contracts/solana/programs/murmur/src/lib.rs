@@ -5,12 +5,15 @@ use anchor_lang::system_program;
 
 pub mod constants;
 pub mod errors;
+pub mod escrow;
 pub mod events;
+pub mod governance;
 pub mod state;
 
 use constants::*;
 use errors::MurmurError;
 use events::*;
+use governance::*;
 use state::*;
 
 declare_id!("A2WKX5dfcc3nNrUBgbZoYANkrGVMSBKEGkJSKLGxJk3f");
@@ -119,7 +122,7 @@ fn validate_config_bounds(
         MurmurError::InvalidConfigBounds
     );
     require!(
-        default_challenge_bond_micro > 0,
+        (1..=MAX_NEW_CHALLENGE_BOND_MICRO).contains(&default_challenge_bond_micro),
         MurmurError::InvalidChallengeBond
     );
     require!(
@@ -140,6 +143,12 @@ pub mod murmur {
         ctx: Context<InitializeConfig>,
         args: InitializeConfigArgs,
     ) -> Result<()> {
+        {
+            let data = ctx.accounts.program_data.try_borrow_data()?;
+            // Upgradeable loader ProgramData header: u32 variant, u64 slot, option tag, pubkey.
+            require!(data.len() >= 45 && data[..4] == 3u32.to_le_bytes() && data[12] == 1
+                && data[13..45] == ctx.accounts.admin.key().to_bytes(), MurmurError::Unauthorized);
+        }
         require!(args.attester != Pubkey::default(), MurmurError::InvalidPubkey);
         require!(
             args.appeal_authority != Pubkey::default(),
@@ -239,6 +248,8 @@ pub mod murmur {
         );
 
         let config = &mut ctx.accounts.config;
+        require_keys_eq!(args.treasury_wallet, config.treasury_wallet, MurmurError::ImmutableTreasury);
+        require_keys_eq!(args.treasury_collateral_ata, config.treasury_collateral_ata, MurmurError::ImmutableTreasury);
         let expected_treasury_ata = derive_canonical_ata(
             &args.treasury_wallet,
             &config.collateral_mint,
@@ -342,7 +353,7 @@ pub mod murmur {
     /// System Program-owned signer PDA (`[b"market_authority", market_seed]`) and atomically
     /// initializes the frozen `MarketRecord` PDA (`[b"market_record", market_seed]`).
     ///
-    /// Does NOT initialize a challenge bond vault; lazy bond vault initialization is deferred to Part 10.
+    /// The challenge path creates its own escrow vault if it is needed.
     pub fn create_market(ctx: Context<CreateMarket>, args: CreateMarketArgs) -> Result<()> {
         let config = &ctx.accounts.config;
         require!(!config.creation_paused, MurmurError::CreationPaused);
@@ -403,9 +414,20 @@ pub mod murmur {
         require!(
             config.appeal_authority != m0
                 && config.appeal_authority != m1
-                && config.appeal_authority != m2,
+                && config.appeal_authority != m2
+                && config.appeal_authority != ctx.accounts.creator.key(),
             MurmurError::AppealAuthorityConflict
         );
+        for (wallet, attestation) in args.oracle_members.iter().zip([
+            &*ctx.accounts.oracle_alpha_attestation,
+            &*ctx.accounts.oracle_beta_attestation,
+            &*ctx.accounts.oracle_gamma_attestation,
+        ]) {
+            let (pda, bump) = Pubkey::find_program_address(&[AGENT_ATTESTATION_SEED, wallet.as_ref()], &crate::ID);
+            require_keys_eq!(attestation.key(), pda, MurmurError::InvalidAttestationWallet);
+            require!(attestation.bump == bump, MurmurError::InvalidAttestationWallet);
+            governance::validate_attestation(attestation, wallet, CAPABILITY_VOTE, now)?;
+        }
 
         let challenge_window_seconds = if args.challenge_window_seconds == 0 {
             config.default_challenge_window_seconds
@@ -441,7 +463,7 @@ pub mod murmur {
         } else {
             args.challenge_bond_micro
         };
-        require!(challenge_bond_micro > 0, MurmurError::InvalidChallengeBond);
+        require!((1..=MAX_NEW_CHALLENGE_BOND_MICRO).contains(&challenge_bond_micro), MurmurError::InvalidChallengeBond);
 
         require!(
             args.authority_fund_lamports > 0
@@ -452,6 +474,9 @@ pub mod murmur {
         let initial_vote_deadline = args
             .observation_ts
             .checked_add(initial_vote_window_seconds)
+            .ok_or(MurmurError::MathOverflow)?;
+        initial_vote_deadline.checked_add(challenge_window_seconds)
+            .and_then(|timestamp| timestamp.checked_add(appeal_window_seconds))
             .ok_or(MurmurError::MathOverflow)?;
 
         // 3. Verify all upstream PREDICT & Metaplex PDAs deterministically before CPI.
@@ -644,6 +669,30 @@ pub mod murmur {
 
         Ok(())
     }
+
+    pub fn submit_oracle_vote(ctx: Context<SubmitOracleVote>, outcome: OutcomeChoice, rules_hash: [u8; 32], evidence_hash: [u8; 32]) -> Result<()> {
+        governance::submit_vote(ctx, outcome, rules_hash, evidence_hash)
+    }
+
+    pub fn challenge_resolution(ctx: Context<ChallengeResolution>, evidence_hash: [u8; 32]) -> Result<()> {
+        governance::challenge(ctx, evidence_hash)
+    }
+
+    pub fn resolve_challenge(ctx: Context<ResolveChallenge>, outcome: OutcomeChoice, evidence_hash: [u8; 32]) -> Result<()> {
+        governance::review(ctx, outcome, evidence_hash)
+    }
+
+    pub fn escalate_expired(ctx: Context<EscalateExpired>) -> Result<()> {
+        governance::escalate(ctx)
+    }
+
+    pub fn finalize_resolution(ctx: Context<FinalizeResolution>) -> Result<()> {
+        governance::finalize(ctx)
+    }
+
+    pub fn claim_challenge_bond(ctx: Context<ClaimChallengeBond>) -> Result<()> {
+        governance::claim(ctx)
+    }
 }
 
 #[derive(Accounts)]
@@ -661,6 +710,10 @@ pub struct InitializeConfig<'info> {
     pub config: Box<Account<'info, ProtocolConfig>>,
 
     pub system_program: Program<'info, System>,
+
+    /// CHECK: Canonical loader-owned ProgramData PDA. The handler verifies its upgrade authority.
+    #[account(seeds = [crate::ID.as_ref()], bump, seeds::program = UPGRADEABLE_LOADER_ID, owner = UPGRADEABLE_LOADER_ID)]
+    pub program_data: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]
@@ -787,4 +840,8 @@ pub struct CreateMarket<'info> {
     pub token_program: UncheckedAccount<'info>,
 
     pub rent: Sysvar<'info, Rent>,
+
+    pub oracle_alpha_attestation: Box<Account<'info, AgentAttestation>>,
+    pub oracle_beta_attestation: Box<Account<'info, AgentAttestation>>,
+    pub oracle_gamma_attestation: Box<Account<'info, AgentAttestation>>,
 }
