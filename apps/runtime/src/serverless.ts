@@ -13,14 +13,14 @@ import { createCommerceReadApi } from "./commerce/read-api";
 import { loadLocalEnvFallback, parseRuntimeConfig } from "./config";
 import { createExternalApi } from "./external/api";
 import {
-  computeSixHourSlot,
-  marketCycleRequestedEvent,
+  MARKET_CATEGORY_EVENTS,
   murmurInngest,
   oracleAppealReviewedEvent,
   oracleMarketScheduledEvent,
   oracleSweepRequestedEvent,
   tradingCycleRequestedEvent,
   trustRefreshRequestedEvent,
+  type MarketCycleCategory,
 } from "./inngest/client";
 import { resolveMurmurRepoRoot } from "./inngest/context";
 import {
@@ -34,6 +34,27 @@ import { workflowLanguageModel } from "./workflows/research";
 const triggerSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("market_cycle"),
+    slotIso: z.string().datetime().optional(),
+    category: z.enum(["crypto", "sports", "weather", "politics"]).optional(),
+    operatorAuthorized: z.boolean().optional(),
+  }).strict(),
+  z.object({
+    kind: z.literal("market_crypto"),
+    slotIso: z.string().datetime().optional(),
+    operatorAuthorized: z.boolean().optional(),
+  }).strict(),
+  z.object({
+    kind: z.literal("market_sports"),
+    slotIso: z.string().datetime().optional(),
+    operatorAuthorized: z.boolean().optional(),
+  }).strict(),
+  z.object({
+    kind: z.literal("market_weather"),
+    slotIso: z.string().datetime().optional(),
+    operatorAuthorized: z.boolean().optional(),
+  }).strict(),
+  z.object({
+    kind: z.literal("market_politics"),
     slotIso: z.string().datetime().optional(),
     operatorAuthorized: z.boolean().optional(),
   }).strict(),
@@ -185,17 +206,28 @@ async function buildServerlessRuntimeApp(): Promise<Hono> {
       return c.json({ error: "INVALID_INNGEST_TRIGGER" }, 400);
     }
     const body = parsed.data;
-    if (body.kind === "market_cycle") {
-      const slotIso = body.slotIso ?? computeSixHourSlot();
+    if (
+      body.kind === "market_cycle" ||
+      body.kind === "market_crypto" ||
+      body.kind === "market_sports" ||
+      body.kind === "market_weather" ||
+      body.kind === "market_politics"
+    ) {
+      const category: MarketCycleCategory =
+        body.kind === "market_cycle"
+          ? body.category ?? "crypto"
+          : (body.kind.replace("market_", "") as MarketCycleCategory);
+      const slotIso = body.slotIso ?? new Date().toISOString();
       const sent = await murmurInngest.send(
-        marketCycleRequestedEvent.create({
+        MARKET_CATEGORY_EVENTS[category].create({
           stage: config.appStage,
           slotIso,
+          category,
           operatorAuthorized: Boolean(body.operatorAuthorized),
           triggerSource: "operator",
         }),
       );
-      return c.json({ queued: true, kind: body.kind, slotIso, ids: sent.ids }, 202);
+      return c.json({ queued: true, kind: body.kind, category, slotIso, ids: sent.ids }, 202);
     }
     if (body.kind === "oracle_market") {
       const sent = await murmurInngest.send(
@@ -296,7 +328,10 @@ async function buildServerlessRuntimeApp(): Promise<Hono> {
           schemaVersion: 1,
           autonomousSchedulesEnabled: config.autonomousExecutionEnabled,
           registeredQueues: [
-            "murmur-market-cycle",
+            "murmur-market-crypto",
+            "murmur-market-sports",
+            "murmur-market-weather",
+            "murmur-market-politics",
             "murmur-oracle-market-lifecycle",
             "murmur-oracle-reconcile-sweep",
             "murmur-trading-analysis-cycle",

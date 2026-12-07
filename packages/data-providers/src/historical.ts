@@ -7,9 +7,14 @@ import {
 } from "@murmur/oracle";
 import type { DataProviderId } from "./index";
 import {
+  buildFederalRegisterCountUrl,
   CRYPTO_ASSETS,
+  extractEspnMatchResult,
   normalizeDecimal,
   NWS_STATION,
+  parseEspnSourceIdentifier,
+  parseFederalRegisterCount,
+  parseFederalRegisterSourceIdentifier,
   ProviderError,
   PYTH_FEEDS,
   type CryptoAsset,
@@ -347,6 +352,100 @@ async function fetchNwsHistorical(
 /**
  * Retrieve a committed historical observation without ever silently substituting another provider.
  */
+async function fetchEspnHistorical(
+  req: ObservationRequest,
+  opts: HistoricalFetchOptions,
+): Promise<HistoricalObservation | null> {
+  const provider: DataProviderId = "espn-scoreboard";
+  if (req.observationRule !== "MATCH_FINAL_RESULT") {
+    throw new ProviderError(provider, "INVALID_DATA");
+  }
+  const parsed = parseEspnSourceIdentifier(req.assetOrEventId);
+  if (!parsed) {
+    throw new ProviderError(provider, "INVALID_DATA");
+  }
+  const now = Math.floor(opts.nowSeconds?.() ?? Date.now() / 1000);
+  const url = new URL(
+    `https://site.api.espn.com/apis/site/v2/sports/${parsed.league.path}/scoreboard/${parsed.eventId}`,
+  );
+  const res = await fetchJsonExact(provider, url, opts.request ?? fetch);
+  if (!res) return null;
+  const match = extractEspnMatchResult(res.data, parsed.eventId, parsed.teamId);
+  if (!match || !match.completed) return null;
+  return {
+    providerId: provider,
+    sourceIdentifier: req.assetOrEventId,
+    sourceReference: url.href,
+    observedAt: now,
+    retrievedAt: now,
+    value: match.teamWon ? "1" : "0",
+    unit: "WIN",
+    rawResponseHash: res.rawBytesSha256,
+    observationKind: "observed",
+    sanitizedSnapshot: {
+      eventId: parsed.eventId,
+      league: parsed.league.label,
+      leaguePath: parsed.league.path,
+      statusName: match.statusName,
+      completed: true,
+      teamId: parsed.teamId,
+      teamName: match.teamName,
+      teamScore: match.teamScore,
+      opponentName: match.opponentName,
+      opponentScore: match.opponentScore,
+      winner: match.teamWon,
+      kickoffSeconds: match.kickoffSeconds,
+    },
+  };
+}
+
+async function fetchFederalRegisterHistorical(
+  req: ObservationRequest,
+  opts: HistoricalFetchOptions,
+): Promise<HistoricalObservation | null> {
+  const provider: DataProviderId = "federal-register";
+  if (req.observationRule !== "DAILY_PUBLICATION_COUNT") {
+    throw new ProviderError(provider, "INVALID_DATA");
+  }
+  const parsed = parseFederalRegisterSourceIdentifier(req.assetOrEventId);
+  if (!parsed) {
+    throw new ProviderError(provider, "INVALID_DATA");
+  }
+  const now = Math.floor(opts.nowSeconds?.() ?? Date.now() / 1000);
+  if (now < req.observationTimestamp) return null;
+
+  const requestImpl = opts.request ?? fetch;
+  // First verify the daily Federal Register issue was actually published on this date (guards holidays).
+  const dailyUrl = buildFederalRegisterCountUrl(parsed.publicationDate);
+  const dailyRes = await fetchJsonExact(provider, dailyUrl, requestImpl);
+  const dailyTotal = parseFederalRegisterCount(dailyRes?.data);
+  if (!dailyTotal || dailyTotal <= 0) return null;
+
+  const typeUrl = buildFederalRegisterCountUrl(parsed.publicationDate, parsed.docType);
+  const typeRes = await fetchJsonExact(provider, typeUrl, requestImpl);
+  if (!typeRes) return null;
+  const typeCount = parseFederalRegisterCount(typeRes.data);
+  if (typeCount === null) throw new ProviderError(provider, "INVALID_DATA");
+
+  return {
+    providerId: provider,
+    sourceIdentifier: req.assetOrEventId,
+    sourceReference: typeUrl.href,
+    observedAt: now,
+    retrievedAt: now,
+    value: String(typeCount),
+    unit: "DOCS",
+    rawResponseHash: typeRes.rawBytesSha256,
+    observationKind: "observed",
+    sanitizedSnapshot: {
+      documentType: parsed.docType,
+      publicationDate: parsed.publicationDate,
+      count: typeCount,
+      dailyTotalDocuments: dailyTotal,
+    },
+  };
+}
+
 export async function fetchHistoricalObservation(
   request: ObservationRequest,
   opts: HistoricalFetchOptions = {},
@@ -358,6 +457,10 @@ export async function fetchHistoricalObservation(
       return fetchPythHistorical(request, opts);
     case "nws-station":
       return fetchNwsHistorical(request, opts);
+    case "espn-scoreboard":
+      return fetchEspnHistorical(request, opts);
+    case "federal-register":
+      return fetchFederalRegisterHistorical(request, opts);
     default:
       throw new ProviderError("coinbase-exchange", "INVALID_DATA");
   }

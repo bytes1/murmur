@@ -4,10 +4,12 @@ import { parseWorkflowConfig } from "../apps/runtime/src/workflows/config";
 import { questionTemplates } from "../apps/runtime/src/workflows/proposals";
 import {
   buildSlotIdempotencyKey,
+  computeIntervalSlot,
   computeSixHourSlot,
   executeMarketCycle,
   executeOracleLifecycle,
   isSlotExpired,
+  MARKET_CATEGORY_SCHEDULES,
   murmurInngestFunctions,
   oracleAppealReviewedEvent,
   SIX_HOUR_MARKET_CRON,
@@ -212,10 +214,17 @@ function makeStepTools(opts: {
 }
 
 describe("Inngest durable workflows on Vercel + Neon", () => {
-  it("registers all five Inngest functions and computes exact 6-hour UTC slots & expiry", () => {
-    expect(murmurInngestFunctions).toHaveLength(5);
+  it("registers all eight Inngest functions and computes exact per-category UTC slots & expiry", () => {
+    expect(murmurInngestFunctions).toHaveLength(8);
     expect(SIX_HOUR_MARKET_CRON).toBe("TZ=UTC 0 0,6,12,18 * * *");
+    expect(MARKET_CATEGORY_SCHEDULES.crypto.cron).toBe("TZ=UTC 0 */3 * * *");
+    expect(MARKET_CATEGORY_SCHEDULES.sports.cron).toBe("TZ=UTC 0 */4 * * *");
+    expect(MARKET_CATEGORY_SCHEDULES.weather.cron).toBe("TZ=UTC 0 */6 * * *");
+    expect(MARKET_CATEGORY_SCHEDULES.politics.cron).toBe("TZ=UTC 0 */12 * * *");
 
+    expect(computeIntervalSlot(new Date("2026-12-07T04:15:00.000Z"), 3)).toBe("2026-12-07T03:00:00.000Z");
+    expect(computeIntervalSlot(new Date("2026-12-07T09:15:00.000Z"), 4)).toBe("2026-12-07T08:00:00.000Z");
+    expect(computeIntervalSlot(new Date("2026-12-07T15:15:00.000Z"), 12)).toBe("2026-12-07T12:00:00.000Z");
     expect(computeSixHourSlot(new Date("2026-12-07T00:15:00.000Z"))).toBe("2026-12-07T00:00:00.000Z");
     expect(computeSixHourSlot(new Date("2026-12-07T06:42:10.000Z"))).toBe("2026-12-07T06:00:00.000Z");
     expect(computeSixHourSlot(new Date("2026-12-07T12:00:00.000Z"))).toBe("2026-12-07T12:00:00.000Z");
@@ -225,6 +234,9 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
     expect(isSlotExpired("2026-12-07T12:00:00.000Z", new Date("2026-12-07T13:05:00.000Z"))).toBe(true);
     expect(buildSlotIdempotencyKey("qa", "2026-12-07T12:00:00.000Z")).toBe(
       "inngest:market-cycle:qa:2026-12-07T12:00:00.000Z",
+    );
+    expect(buildSlotIdempotencyKey("qa", "2026-12-07T12:00:00.000Z", "sports")).toBe(
+      "inngest:market-cycle:qa:sports:2026-12-07T12:00:00.000Z",
     );
   });
 

@@ -19,14 +19,19 @@ import {
 import { discoverFutureEvents } from "../workflows/index";
 import {
   buildSlotIdempotencyKey,
+  computeIntervalSlot,
   computeSixHourSlot,
   DEFAULT_SLOT_EXPIRY_MINUTES,
   INNGEST_JOB_NAMES,
   isSlotExpired,
+  MARKET_CATEGORY_EVENTS,
+  MARKET_CATEGORY_SCHEDULES,
   marketCycleRequestedEvent,
   murmurInngest,
   oracleMarketScheduledEvent,
+  selectCategoryOrderForSlot,
   SIX_HOUR_MARKET_CRON,
+  type MarketCycleCategory,
   type MarketCycleEventData,
 } from "./client";
 import { withInngestContext, type InngestRuntimeContext } from "./context";
@@ -42,6 +47,8 @@ const slotProgressSchema = z
     stage: z.enum(["qa", "public"]),
     triggerSource: z.enum(["cron", "operator", "api"]).default("cron"),
     operatorAuthorized: z.boolean().default(false),
+    requestedCategory: z.enum(["crypto", "sports", "weather", "politics"]).optional(),
+    selectedCategory: z.enum(["crypto", "sports", "weather", "politics"]).optional(),
     sourceEventId: z.string().optional(),
     research: z
       .object({
@@ -166,8 +173,16 @@ export async function executeMarketCycle(params: {
         throw new NonRetriableError("STAGE_MISMATCH");
       }
       const current = now();
-      const slotIso = params.eventData.slotIso ?? computeSixHourSlot(current);
-      const slotKey = buildSlotIdempotencyKey(stage, slotIso);
+      const slotCategory = params.eventData.category;
+      const defaultSlot =
+        triggerSource === "cron"
+          ? computeIntervalSlot(
+              current,
+              slotCategory ? MARKET_CATEGORY_SCHEDULES[slotCategory].intervalHours : 6,
+            )
+          : computeSixHourSlot(current);
+      const slotIso = params.eventData.slotIso ?? defaultSlot;
+      const slotKey = buildSlotIdempotencyKey(stage, slotIso, slotCategory);
       const expired = isSlotExpired(slotIso, current, maxSlotAgeMinutes);
 
       const initialProgress: SlotProgress = {
@@ -175,6 +190,7 @@ export async function executeMarketCycle(params: {
         stage,
         triggerSource,
         operatorAuthorized,
+        requestedCategory: params.eventData.category,
       };
 
       const task = await ctx.db.prisma.agentTask.upsert({
@@ -275,12 +291,33 @@ export async function executeMarketCycle(params: {
 
   let progress: SlotProgress = { ...claimed.progress };
 
-  // Step 2: Echo discovers fresh future events and selects at most ONE eligible event.
+  // Step 2: Echo discovers fresh future events and selects at most ONE eligible event
+  // honoring either an explicit category override or the 6-hour UTC slot rotation.
   if (!progress.sourceEventId) {
     const discovered = await params.step.run("echo-discover", async () =>
       runWithCtx({ operatorAuthorized }, async (ctx) => {
-        const { events, faults } = await discoverFutureEvents(ctx.providers, now());
-        for (const candidate of events) {
+        const requestedCategory: MarketCycleCategory | undefined =
+          params.eventData.category ?? progress.requestedCategory;
+        const categoryOrder = selectCategoryOrderForSlot(claimed.slotIso, requestedCategory, {
+          crypto: true,
+          sports: ctx.workflowConfig.sportsEnabled,
+          weather: ctx.workflowConfig.weatherEnabled,
+          politics: ctx.workflowConfig.politicsEnabled,
+        });
+        const scopedProviders = requestedCategory
+          ? {
+              pyth: requestedCategory === "crypto" ? ctx.providers.pyth : null,
+              exchange: requestedCategory === "crypto" ? ctx.providers.exchange : null,
+              sports: requestedCategory === "sports" ? ctx.providers.sports : null,
+              weather: requestedCategory === "weather" ? ctx.providers.weather : null,
+              politics: requestedCategory === "politics" ? ctx.providers.politics : null,
+            }
+          : ctx.providers;
+        const { events, faults } = await discoverFutureEvents(scopedProviders, now());
+        const orderedCandidates = categoryOrder.flatMap((cat) =>
+          events.filter((candidate) => candidate.category === cat),
+        );
+        for (const candidate of orderedCandidates) {
           const parsed = eventSchema.safeParse(candidate);
           if (!parsed.success) continue;
           try {
@@ -327,6 +364,7 @@ export async function executeMarketCycle(params: {
 
           const nextProgress: SlotProgress = {
             ...progress,
+            selectedCategory: event.category,
             sourceEventId: stored.id,
             observationAtUtc: event.observationTimestampUtc,
             tradingEndAtUtc: event.tradingEndAtUtc,
@@ -712,6 +750,53 @@ export async function executeMarketCycle(params: {
     marketId: progress.marketId,
     oracleScheduled: progress.oracleScheduled,
   };
+}
+
+export function createCategoryMarketCycleFunction(
+  category: MarketCycleCategory,
+  deps: { readonly withContext?: typeof withInngestContext } = {},
+) {
+  const spec = MARKET_CATEGORY_SCHEDULES[category];
+  const categoryEvent = MARKET_CATEGORY_EVENTS[category];
+  return murmurInngest.createFunction(
+    {
+      id: spec.id,
+      name: spec.name,
+      triggers: [cron(spec.cron), categoryEvent],
+      concurrency: [{ limit: 1 }],
+      retries: 3,
+    },
+    async ({ event, step }) => {
+      const data = (event?.data ?? {}) as MarketCycleEventData;
+      const isCron = event?.name === "inngest/scheduled.timer";
+      const adaptedStep: MarketCycleStepTools = {
+        run: <T>(id: string, fn: () => Promise<T> | T) =>
+          step.run(id, fn) as unknown as Promise<T>,
+        sendEvent: (id: string, payload: unknown) =>
+          step.sendEvent(id, payload as never),
+      };
+      const eventNow = typeof event?.ts === "number" && Number.isFinite(event.ts)
+        ? new Date(event.ts)
+        : new Date();
+      return executeMarketCycle({
+        eventData: isCron
+          ? {
+              category,
+              slotIso: computeIntervalSlot(eventNow, spec.intervalHours),
+              triggerSource: "cron",
+              operatorAuthorized: false,
+            }
+          : {
+              ...data,
+              category,
+              slotIso: data.slotIso ?? eventNow.toISOString(),
+              triggerSource: data.triggerSource ?? "operator",
+            },
+        step: adaptedStep,
+        withContext: deps.withContext,
+      });
+    },
+  );
 }
 
 export function createMarketCycleFunction(

@@ -1,5 +1,12 @@
 import { parseBooleanSwitch } from "@murmur/core";
-import { CRYPTO_ASSETS, type CryptoAsset } from "@murmur/data-providers";
+import {
+  CRYPTO_ASSETS,
+  ESPN_SPORTS_LEAGUES,
+  FEDERAL_REGISTER_DOC_TYPES,
+  type CryptoAsset,
+  type EspnSportsLeaguePath,
+  type FederalRegisterDocType,
+} from "@murmur/data-providers";
 
 function integer(env: Record<string, string | undefined>, key: string, fallback: number, min: number, max: number) {
   const raw = env[key]?.trim() || String(fallback);
@@ -18,6 +25,18 @@ export function parseWorkflowConfig(env: Record<string, string | undefined>) {
   const aiKey = (aiProvider === "google" ? env.GOOGLE_GENERATIVE_AI_API_KEY : env.OPENAI_API_KEY)?.trim() || null;
   const assets = [...new Set((env.DISCOVERY_CRYPTO_ASSETS?.trim() || CRYPTO_ASSETS.join(",")).split(",").map((asset) => asset.trim()))];
   if (!assets.every((asset) => CRYPTO_ASSETS.some((supported) => supported === asset))) throw new Error("Invalid DISCOVERY_CRYPTO_ASSETS.");
+  const supportedLeagues = ESPN_SPORTS_LEAGUES.map((l) => l.path);
+  const sportsLeagues = [
+    ...new Set(
+      (env.DISCOVERY_SPORTS_LEAGUES?.trim() || supportedLeagues.join(","))
+        .split(",")
+        .map((league) => league.trim())
+        .filter(Boolean),
+    ),
+  ];
+  if (!sportsLeagues.every((league) => supportedLeagues.some((supported) => supported === league))) {
+    throw new Error("Invalid DISCOVERY_SPORTS_LEAGUES.");
+  }
   const discoveryIntervalSeconds = integer(env, "DISCOVERY_INTERVAL_SECONDS", 300, 60, 1800);
   if (discoveryIntervalSeconds % 60 !== 0 || 3600 % discoveryIntervalSeconds !== 0) {
     throw new Error("DISCOVERY_INTERVAL_SECONDS must be a whole-minute interval dividing one hour.");
@@ -30,8 +49,12 @@ export function parseWorkflowConfig(env: Record<string, string | undefined>) {
   }
   return {
     enabled: parseBooleanSwitch(env.ENABLE_EVENT_DISCOVERY, false),
-    weatherEnabled: parseBooleanSwitch(env.ENABLE_WEATHER_DISCOVERY, false),
+    weatherEnabled: parseBooleanSwitch(env.ENABLE_WEATHER_DISCOVERY, true),
+    sportsEnabled: parseBooleanSwitch(env.ENABLE_SPORTS_DISCOVERY, true),
+    politicsEnabled: parseBooleanSwitch(env.ENABLE_POLITICS_DISCOVERY, true),
     discoveryIntervalSeconds, assets: assets as CryptoAsset[],
+    sportsLeagues: sportsLeagues as EspnSportsLeaguePath[],
+    politicsDocTypes: [...FEDERAL_REGISTER_DOC_TYPES] as FederalRegisterDocType[],
     aiProvider, aiModel, aiKey,
     pythUrl,
     pythKey: env.PYTH_API_KEY?.trim() || null,

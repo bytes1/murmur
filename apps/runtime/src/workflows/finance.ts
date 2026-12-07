@@ -282,7 +282,15 @@ export function createFinancialWorkflow(input: {
           return signer;
         });
         const result = await marketService.createGovernedMarket({ canonicalProposalKey: proposal.canonicalKey, proposerAgentId: "atlas",
-          category: proposal.category === "weather" ? "weather" : "crypto", title: proposal.title, upstreamShortName: proposal.upstreamShortName,
+          category:
+            proposal.category === "weather"
+              ? "weather"
+              : proposal.category === "sports"
+                ? "sports"
+                : proposal.category === "politics"
+                  ? "politics"
+                  : "crypto",
+          title: proposal.title, upstreamShortName: proposal.upstreamShortName,
           description: proposal.description, tradingEndAtUtc: proposal.tradingEndAtUtc, observationAtUtc: proposal.observationAtUtc,
           resolutionRulesJson: proposal.resolutionRulesJson as Record<string, unknown>, canonicalRulesText: proposal.canonicalRulesText,
           rulesHashHex: proposal.rulesHash, initialProbabilityBps: proposal.initialProbabilityBps, plannedLiquidityMicro: BigInt(proposal.liquidityMicro),

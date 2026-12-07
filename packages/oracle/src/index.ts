@@ -5,3 +5,5 @@ export * from "./evaluators/price-threshold";
 export * from "./evaluators/candle-close";
 export * from "./evaluators/weather-threshold";
 export * from "./evaluators/price-direction";
+export * from "./evaluators/sports-winner";
+export * from "./evaluators/official-record";

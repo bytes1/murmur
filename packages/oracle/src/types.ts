@@ -165,7 +165,9 @@ export interface EvidenceRecord {
 export type ObservationSelectionRule =
   | "EXACT_CANDLE_CLOSE"
   | "FIRST_UPDATE_AT_OR_AFTER"
-  | "LATEST_STATION_REPORT_AT_OR_BEFORE";
+  | "LATEST_STATION_REPORT_AT_OR_BEFORE"
+  | "MATCH_FINAL_RESULT"
+  | "DAILY_PUBLICATION_COUNT";
 
 export interface ObservationRequest {
   readonly providerId: string;
@@ -211,7 +213,9 @@ export interface CommittedResolutionRulesV1 {
     | "PRICE_THRESHOLD"
     | "PRICE_DIRECTION"
     | "CANDLE_CLOSE"
-    | "TEMPERATURE_THRESHOLD";
+    | "TEMPERATURE_THRESHOLD"
+    | "SPORTS_MATCH_WINNER"
+    | "OFFICIAL_RECORD_COUNT";
   readonly provider: string;
   readonly category: string;
   readonly sourceIdentifier: string;

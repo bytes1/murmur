@@ -1,7 +1,15 @@
 import { hashCanonicalJson } from "@murmur/core";
 import type { AppStage } from "@murmur/core";
 import type { MurmurDatabase, Prisma } from "@murmur/database";
-import { createCoinbaseProvider, createPythProvider, createWeatherProvider, type DiscoveredEvent, type EventProvider } from "@murmur/data-providers";
+import {
+  createCoinbaseProvider,
+  createEspnSportsProvider,
+  createFederalRegisterProvider,
+  createPythProvider,
+  createWeatherProvider,
+  type DiscoveredEvent,
+  type EventProvider,
+} from "@murmur/data-providers";
 import { z } from "zod";
 import type { MurmurDurableScheduler } from "../scheduler/boss";
 import { MURMUR_QUEUES } from "../scheduler/boss";
@@ -78,24 +86,43 @@ export function createWorkflowProviders(config: WorkflowConfig, request: typeof 
     pyth: config.pythKey ? createPythProvider(config.pythUrl, config.pythKey, config.assets, request) : null,
     exchange: createCoinbaseProvider(config.assets, request),
     weather: config.weatherEnabled ? createWeatherProvider(request) : null,
+    sports: config.sportsEnabled ? createEspnSportsProvider(config.sportsLeagues, request) : null,
+    politics: config.politicsEnabled ? createFederalRegisterProvider(config.politicsDocTypes, request) : null,
   };
 }
 
-export async function discoverFutureEvents(providers: ReturnType<typeof createWorkflowProviders>, now: Date) {
+export async function discoverFutureEvents(
+  providers: {
+    readonly pyth: EventProvider | null;
+    readonly exchange: EventProvider | null;
+    readonly weather: EventProvider | null;
+    readonly sports?: EventProvider | null;
+    readonly politics?: EventProvider | null;
+  },
+  now: Date,
+) {
   const faults: string[] = [];
   const discover = async (provider: EventProvider | null) => {
     if (!provider) return [];
     try { return await provider.discoverEvents(now); }
     catch (error) {
-      faults.push(error instanceof Error && /^(coinbase-exchange|pyth-hermes|nws-station): [A-Z_]+$/.test(error.message)
+      faults.push(error instanceof Error && /^(coinbase-exchange|pyth-hermes|nws-station|espn-scoreboard|federal-register): [A-Z_]+$/.test(error.message)
         ? error.message : `${provider.id}: UNAVAILABLE`);
       return [];
     }
   };
-  const [primary, weather] = await Promise.all([discover(providers.pyth), discover(providers.weather)]);
+  const [primary, weather, sports, politics] = await Promise.all([
+    discover(providers.pyth),
+    discover(providers.weather),
+    discover(providers.sports ?? null),
+    discover(providers.politics ?? null),
+  ]);
   const fallback = !primary.length || primary.length < 3 ? await discover(providers.exchange) : [];
   const covered = new Set(primary.map((event) => event.eventId));
-  return { events: [...primary, ...fallback.filter((event) => !covered.has(event.eventId)), ...weather], faults };
+  return {
+    events: [...primary, ...fallback.filter((event) => !covered.has(event.eventId)), ...sports, ...weather, ...politics],
+    faults,
+  };
 }
 
 interface WorkflowDependencies {

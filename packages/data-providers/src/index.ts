@@ -1,15 +1,25 @@
 import type { MarketCategory } from "@murmur/core";
 import type { EvidenceRecord } from "@murmur/oracle";
 
-export type ObservationSelection = "EXACT_CANDLE_CLOSE" | "FIRST_UPDATE_AT_OR_AFTER" | "LATEST_STATION_REPORT_AT_OR_BEFORE";
-export type DataProviderId = "coinbase-exchange" | "pyth-hermes" | "nws-station";
+export type ObservationSelection =
+  | "EXACT_CANDLE_CLOSE"
+  | "FIRST_UPDATE_AT_OR_AFTER"
+  | "LATEST_STATION_REPORT_AT_OR_BEFORE"
+  | "MATCH_FINAL_RESULT"
+  | "DAILY_PUBLICATION_COUNT";
+export type DataProviderId =
+  | "coinbase-exchange"
+  | "pyth-hermes"
+  | "nws-station"
+  | "espn-scoreboard"
+  | "federal-register";
 
 export interface SourceObservation {
   readonly sourceUrl: string;
   readonly observedAtUtc: string;
   readonly rawBytesSha256: string;
   readonly value: string;
-  readonly unit: "USD" | "C";
+  readonly unit: "USD" | "C" | "WIN" | "DOCS";
   readonly confidence?: string;
 }
 

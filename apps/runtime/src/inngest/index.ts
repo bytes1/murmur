@@ -1,4 +1,5 @@
 import {
+  createCategoryMarketCycleFunction,
   createMarketCycleFunction,
   executeMarketCycle,
   type MarketCycleResult,
@@ -18,6 +19,7 @@ import { withInngestContext, resolveMurmurRepoRoot, type InngestRuntimeContext }
 
 export * from "./client";
 export {
+  createCategoryMarketCycleFunction,
   createMarketCycleFunction,
   createOracleLifecycleFunction,
   createOracleSweepFunction,
@@ -39,7 +41,10 @@ export function createMurmurInngestFunctions(
   deps: { readonly withContext?: typeof withInngestContext } = {},
 ) {
   return [
-    createMarketCycleFunction(deps),
+    createCategoryMarketCycleFunction("crypto", deps),
+    createCategoryMarketCycleFunction("sports", deps),
+    createCategoryMarketCycleFunction("weather", deps),
+    createCategoryMarketCycleFunction("politics", deps),
     createOracleLifecycleFunction(deps),
     createOracleSweepFunction(deps),
     createTradingCycleFunction(deps),

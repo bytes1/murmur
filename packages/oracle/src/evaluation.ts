@@ -12,6 +12,8 @@ import {
   ORACLE_EVALUATOR_VERSION,
 } from "./evaluators/price-threshold";
 import { evaluateWeatherThreshold } from "./evaluators/weather-threshold";
+import { evaluateSportsMatchWinner } from "./evaluators/sports-winner";
+import { evaluateOfficialRecordCount } from "./evaluators/official-record";
 
 export class ResolutionRuleError extends Error {
   constructor(
@@ -30,12 +32,16 @@ const VALID_RULES = new Set([
   "EXACT_CANDLE_CLOSE",
   "FIRST_UPDATE_AT_OR_AFTER",
   "LATEST_STATION_REPORT_AT_OR_BEFORE",
+  "MATCH_FINAL_RESULT",
+  "DAILY_PUBLICATION_COUNT",
 ]);
 const VALID_TYPES = new Set([
   "PRICE_THRESHOLD",
   "PRICE_DIRECTION",
   "CANDLE_CLOSE",
   "TEMPERATURE_THRESHOLD",
+  "SPORTS_MATCH_WINNER",
+  "OFFICIAL_RECORD_COUNT",
 ]);
 const VALID_OPERATORS = new Set<string>(ORACLE_COMPARISON_OPERATORS);
 
@@ -228,6 +234,12 @@ export function evaluateResolution(params: {
     };
   }
 
+  if (rules.type === "OFFICIAL_RECORD_COUNT") {
+    return evaluateOfficialRecordCount({ rules, rulesHash, observation, evidenceIds });
+  }
+  if (rules.type === "SPORTS_MATCH_WINNER") {
+    return evaluateSportsMatchWinner({ rules, rulesHash, observation, evidenceIds });
+  }
   if (rules.type === "TEMPERATURE_THRESHOLD") {
     return evaluateWeatherThreshold({ rules, rulesHash, observation, evidenceIds });
   }

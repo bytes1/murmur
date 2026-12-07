@@ -10,6 +10,53 @@ export const PYTH_FEEDS: Readonly<Record<CryptoAsset, string>> = {
 };
 export const NWS_STATION = "KJFK";
 export const NWS_COORDINATES = { latitude: 40.6398, longitude: -73.7789 };
+export const ESPN_SPORTS_LEAGUES = [
+  { path: "basketball/nba", label: "NBA", durationSeconds: 14_400 },
+  { path: "football/nfl", label: "NFL", durationSeconds: 14_400 },
+  { path: "hockey/nhl", label: "NHL", durationSeconds: 12_600 },
+  { path: "soccer/eng.1", label: "EPL", durationSeconds: 10_800 },
+  { path: "soccer/uefa.champions", label: "UCL", durationSeconds: 10_800 },
+] as const;
+export type EspnSportsLeague = (typeof ESPN_SPORTS_LEAGUES)[number];
+export type EspnSportsLeaguePath = EspnSportsLeague["path"];
+export const ESPN_FINAL_STATUS_NAMES = new Set([
+  "STATUS_FINAL",
+  "STATUS_FULL_TIME",
+  "STATUS_FINAL_OT",
+  "STATUS_FINAL_SO",
+  "STATUS_FINAL_PEN",
+  "STATUS_FINAL_AET",
+]);
+export const ESPN_SPORTS_MAX_DELAY_SECONDS = 14_400;
+export const ESPN_SPORTS_MAX_LOOKAHEAD_SECONDS = 72 * 3600;
+export const FEDERAL_REGISTER_DOC_TYPES = ["PRESDOCU", "RULE"] as const;
+export type FederalRegisterDocType = (typeof FEDERAL_REGISTER_DOC_TYPES)[number];
+export const FEDERAL_REGISTER_MAX_DELAY_SECONDS = 14_400;
+export const FEDERAL_REGISTER_MAX_LOOKAHEAD_SECONDS = 5 * 86_400;
+
+export function parseFederalRegisterSourceIdentifier(sourceIdentifier: string): {
+  docType: FederalRegisterDocType;
+  publicationDate: string;
+} | null {
+  const match = /^(PRESDOCU|RULE):(\d{4}-\d{2}-\d{2})$/.exec(sourceIdentifier);
+  if (!match) return null;
+  return {
+    docType: match[1] as FederalRegisterDocType,
+    publicationDate: match[2]!,
+  };
+}
+
+export function parseEspnSourceIdentifier(sourceIdentifier: string): {
+  league: EspnSportsLeague;
+  eventId: string;
+  teamId: string;
+} | null {
+  const match = /^([a-z]+\/[a-z0-9.]+):(\d{5,15}):(\d{1,10})$/.exec(sourceIdentifier);
+  if (!match) return null;
+  const league = ESPN_SPORTS_LEAGUES.find((item) => item.path === match[1]);
+  if (!league) return null;
+  return { league, eventId: match[2]!, teamId: match[3]! };
+}
 const candleSeconds = 300;
 const maximumPythDelay = 30;
 const maximumPythConfidenceBps = 50n;
@@ -240,6 +287,368 @@ export function createWeatherProvider(request = fetch): EventProvider {
   return { id, supportedCategories: ["weather"], requiresApiKey: false, discoverEvents, health: health(discoverEvents),
     async fetchEvidence(query) {
       return evidence(id, query, query.sourceIdentifier === NWS_STATION ? await observation(unix(query.observationTimestampUtc)) : null);
+    },
+  };
+}
+
+function cleanTeamLabel(raw: unknown, fallback: string): string {
+  const cleaned = String(raw ?? fallback)
+    .replace(/[^a-zA-Z0-9 .'-]/g, "")
+    .trim();
+  return (cleaned || fallback).slice(0, 16).trim();
+}
+
+function parseEspnEventDateSeconds(raw: unknown): number {
+  if (typeof raw !== "string") return NaN;
+  const normalized = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/.test(raw)
+    ? raw.replace("Z", ":00.000Z")
+    : raw;
+  const ms = Date.parse(normalized);
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : NaN;
+}
+
+export function extractEspnMatchResult(
+  rawEvent: unknown,
+  expectedEventId: string,
+  expectedTeamId: string,
+): {
+  completed: boolean;
+  statusName: string;
+  teamWon: boolean;
+  teamScore: string;
+  opponentScore: string;
+  teamName: string;
+  opponentName: string;
+  kickoffSeconds: number;
+} | null {
+  const ev = record(rawEvent);
+  if (String(ev.id ?? "") !== expectedEventId) return null;
+  const comps = ev.competitions;
+  if (!Array.isArray(comps) || comps.length === 0) return null;
+  const comp = record(comps[0]);
+  const statusType = record(record(comp.status ?? ev.status).type);
+  const statusName = String(statusType.name ?? "");
+  const state = String(statusType.state ?? "");
+  const completed = statusType.completed === true;
+  const competitors = comp.competitors;
+  if (!Array.isArray(competitors) || competitors.length !== 2) return null;
+  const parsedCompetitors = competitors.map((item) => {
+    const c = record(item);
+    const team = record(c.team);
+    return {
+      id: String(c.id ?? team.id ?? ""),
+      homeAway: String(c.homeAway ?? ""),
+      score: String(c.score ?? ""),
+      winner: c.winner === true,
+      name: cleanTeamLabel(team.shortDisplayName ?? team.abbreviation ?? team.displayName, "Team"),
+    };
+  });
+  const subject = parsedCompetitors.find((c) => c.id === expectedTeamId);
+  const opponent = parsedCompetitors.find((c) => c.id !== expectedTeamId);
+  if (!subject || !opponent) return null;
+  const kickoffSeconds = parseEspnEventDateSeconds(comp.date ?? ev.date);
+  if (!Number.isFinite(kickoffSeconds) || kickoffSeconds <= 0) return null;
+
+  if (!completed || state !== "post" || !ESPN_FINAL_STATUS_NAMES.has(statusName)) {
+    return {
+      completed: false,
+      statusName,
+      teamWon: false,
+      teamScore: subject.score,
+      opponentScore: opponent.score,
+      teamName: subject.name,
+      opponentName: opponent.name,
+      kickoffSeconds,
+    };
+  }
+
+  if (!/^\d{1,4}$/.test(subject.score) || !/^\d{1,4}$/.test(opponent.score)) {
+    return null;
+  }
+  const subjectScore = BigInt(subject.score);
+  const opponentScore = BigInt(opponent.score);
+  const scoreWin = subjectScore > opponentScore;
+  // Require ESPN's explicit winner flag to agree with numeric scores (except shootout/penalty tie-breaks).
+  if (subjectScore !== opponentScore && subject.winner !== scoreWin) {
+    return null;
+  }
+  const teamWon = subjectScore === opponentScore ? subject.winner : scoreWin;
+
+  return {
+    completed: true,
+    statusName,
+    teamWon,
+    teamScore: subject.score,
+    opponentScore: opponent.score,
+    teamName: subject.name,
+    opponentName: opponent.name,
+    kickoffSeconds,
+  };
+}
+
+export function createEspnSportsProvider(
+  leaguePaths: readonly EspnSportsLeaguePath[] = ESPN_SPORTS_LEAGUES.map((l) => l.path),
+  request: typeof fetch = fetch,
+): EventProvider {
+  const id: DataProviderId = "espn-scoreboard";
+  const leagues = ESPN_SPORTS_LEAGUES.filter((l) => leaguePaths.includes(l.path));
+
+  async function discoverLeague(league: EspnSportsLeague, now: Date): Promise<DiscoveredEvent[]> {
+    const scoreboardUrl = new URL(`https://site.api.espn.com/apis/site/v2/sports/${league.path}/scoreboard`);
+    const result = await fetchData(id, scoreboardUrl, request);
+    const events = record(result?.data).events;
+    if (!result || !Array.isArray(events)) return [];
+
+    const nowSeconds = Math.floor(now.getTime() / 1000);
+    const minKickoff = nowSeconds + 600; // at least 10m out so tradingEnd (kickoff - 5m) >= 5m lead
+    const maxKickoff = nowSeconds + ESPN_SPORTS_MAX_LOOKAHEAD_SECONDS;
+    const discovered: DiscoveredEvent[] = [];
+
+    for (const rawEv of events) {
+      if (discovered.length >= 2) break;
+      const ev = record(rawEv);
+      const eventId = String(ev.id ?? "");
+      if (!/^\d{5,15}$/.test(eventId)) continue;
+      const comps = ev.competitions;
+      if (!Array.isArray(comps) || comps.length === 0) continue;
+      const comp = record(comps[0]);
+      const statusType = record(record(comp.status ?? ev.status).type);
+      if (statusType.state !== "pre" || statusType.name !== "STATUS_SCHEDULED" || statusType.completed === true) {
+        continue;
+      }
+      const kickoff = parseEspnEventDateSeconds(comp.date ?? ev.date);
+      if (!Number.isFinite(kickoff) || kickoff < minKickoff || kickoff > maxKickoff) continue;
+
+      const competitors = comp.competitors;
+      if (!Array.isArray(competitors) || competitors.length !== 2) continue;
+      const home = competitors.map(record).find((c) => c.homeAway === "home");
+      const away = competitors.map(record).find((c) => c.homeAway === "away");
+      if (!home || !away) continue;
+
+      const homeTeam = record(home.team);
+      const awayTeam = record(away.team);
+      const homeId = String(home.id ?? homeTeam.id ?? "");
+      if (!/^\d{1,10}$/.test(homeId)) continue;
+
+      const homeLabel = cleanTeamLabel(homeTeam.shortDisplayName ?? homeTeam.abbreviation, "Home");
+      const awayLabel = cleanTeamLabel(awayTeam.shortDisplayName ?? awayTeam.abbreviation, "Away");
+      if (!homeLabel || !awayLabel || homeLabel === awayLabel) continue;
+
+      const eventUrl = new URL(`https://site.api.espn.com/apis/site/v2/sports/${league.path}/scoreboard/${eventId}`);
+      const eventDetail = await fetchData(id, eventUrl, request).catch(() => null);
+      if (!eventDetail) continue;
+
+      const subject = `${homeLabel} vs ${awayLabel}`.slice(0, 40).trim();
+      const observationTs = kickoff + league.durationSeconds;
+      const tradingEndTs = kickoff - 300;
+      const sourceIdentifier = `${league.path}:${eventId}:${homeId}`;
+
+      discovered.push({
+        eventId: `sports:${league.label.toLowerCase()}:${eventId}`,
+        providerId: id,
+        category: "sports",
+        title: `${league.label}: ${subject}`,
+        sourceIdentifier,
+        subject,
+        observationTimestampUtc: utc(observationTs),
+        tradingEndAtUtc: utc(tradingEndTs),
+        observationSelection: "MATCH_FINAL_RESULT",
+        maxObservationDelaySeconds: ESPN_SPORTS_MAX_DELAY_SECONDS,
+        referenceKind: "forecast",
+        reference: {
+          sourceUrl: eventUrl.href,
+          observedAtUtc: utc(kickoff),
+          rawBytesSha256: eventDetail.rawBytesSha256,
+          value: "0.5",
+          unit: "WIN",
+        },
+        historicalCheck: {
+          sourceUrl: scoreboardUrl.href,
+          observedAtUtc: utc(nowSeconds),
+          rawBytesSha256: result.rawBytesSha256,
+          value: "0",
+          unit: "WIN",
+        },
+      });
+    }
+
+    return discovered;
+  }
+
+  const discoverEvents = async (now = new Date()): Promise<DiscoveredEvent[]> => {
+    const settled = await Promise.allSettled(leagues.map((league) => discoverLeague(league, now)));
+    const all: DiscoveredEvent[] = [];
+    for (const item of settled) {
+      if (item.status === "fulfilled") all.push(...item.value);
+    }
+    all.sort((a, b) => Date.parse(a.tradingEndAtUtc) - Date.parse(b.tradingEndAtUtc));
+    return all;
+  };
+
+  return {
+    id,
+    supportedCategories: ["sports"],
+    requiresApiKey: false,
+    discoverEvents,
+    health: health(discoverEvents),
+    async fetchEvidence(query) {
+      const parsed = parseEspnSourceIdentifier(query.sourceIdentifier);
+      if (!parsed) return null;
+      const url = new URL(`https://site.api.espn.com/apis/site/v2/sports/${parsed.league.path}/scoreboard/${parsed.eventId}`);
+      const res = await fetchData(id, url, request);
+      if (!res) return null;
+      const match = extractEspnMatchResult(res.data, parsed.eventId, parsed.teamId);
+      if (!match || !match.completed) return null;
+      const obs: SourceObservation = {
+        sourceUrl: url.href,
+        observedAtUtc: utc(Math.floor(Date.now() / 1000)),
+        rawBytesSha256: res.rawBytesSha256,
+        value: match.teamWon ? "1" : "0",
+        unit: "WIN",
+      };
+      return evidence(id, query, obs);
+    },
+  };
+}
+
+function nextUsFederalRegisterDate(now: Date): {
+  dateIso: string;
+  tradingEndSeconds: number;
+  observationSeconds: number;
+} {
+  const nowSeconds = Math.floor(now.getTime() / 1000);
+  const baseDay = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) / 1000;
+  for (let offsetDays = 0; offsetDays <= 5; offsetDays++) {
+    const dayStart = baseDay + offsetDays * 86_400;
+    const dow = new Date(dayStart * 1000).getUTCDay();
+    if (dow === 0 || dow === 6) continue; // Federal Register publishes Mon–Fri
+    const tradingEndSeconds = dayStart + 12 * 3600; // 12:00 UTC (before ~13:45 UTC daily issue)
+    if (tradingEndSeconds >= nowSeconds + 600) {
+      return {
+        dateIso: new Date(dayStart * 1000).toISOString().slice(0, 10),
+        tradingEndSeconds,
+        observationSeconds: dayStart + 16 * 3600, // 16:00 UTC (post-publication)
+      };
+    }
+  }
+  const fallbackStart = baseDay + 86_400;
+  return {
+    dateIso: new Date(fallbackStart * 1000).toISOString().slice(0, 10),
+    tradingEndSeconds: fallbackStart + 12 * 3600,
+    observationSeconds: fallbackStart + 16 * 3600,
+  };
+}
+
+export function buildFederalRegisterCountUrl(
+  publicationDate: string,
+  docType?: FederalRegisterDocType,
+): URL {
+  const url = new URL("https://www.federalregister.gov/api/v1/documents.json");
+  if (docType) {
+    url.searchParams.set("conditions[type][]", docType);
+  }
+  url.searchParams.set("conditions[publication_date][is]", publicationDate);
+  url.searchParams.set("per_page", "1");
+  return url;
+}
+
+export function parseFederalRegisterCount(data: unknown): number | null {
+  const raw = record(data).count;
+  const num = typeof raw === "string" ? Number(raw) : typeof raw === "number" ? raw : NaN;
+  return Number.isInteger(num) && num >= 0 ? num : null;
+}
+
+export function createFederalRegisterProvider(
+  docTypes: readonly FederalRegisterDocType[] = FEDERAL_REGISTER_DOC_TYPES,
+  request: typeof fetch = fetch,
+): EventProvider {
+  const id: DataProviderId = "federal-register";
+
+  async function discoverEvents(now = new Date()): Promise<DiscoveredEvent[]> {
+    const nowSeconds = Math.floor(now.getTime() / 1000);
+    const target = nextUsFederalRegisterDate(now);
+    const recentUrl = new URL("https://www.federalregister.gov/api/v1/documents.json");
+    recentUrl.searchParams.set("per_page", "1");
+    recentUrl.searchParams.set("order", "newest");
+    const recentRes = await fetchData(id, recentUrl, request);
+    if (!recentRes) return [];
+    const results = record(recentRes.data).results;
+    const latestDoc = Array.isArray(results) && results.length > 0 ? record(results[0]) : null;
+    const latestPubDate = typeof latestDoc?.publication_date === "string" ? latestDoc.publication_date : null;
+    if (!latestPubDate || !/^\d{4}-\d{2}-\d{2}$/.test(latestPubDate)) return [];
+
+    const discovered: DiscoveredEvent[] = [];
+    for (const docType of docTypes) {
+      const checkUrl = buildFederalRegisterCountUrl(latestPubDate, docType);
+      const checkRes = await fetchData(id, checkUrl, request).catch(() => null);
+      if (!checkRes) continue;
+      const latestCount = parseFederalRegisterCount(checkRes.data);
+      if (latestCount === null) continue;
+
+      const targetUrl = buildFederalRegisterCountUrl(target.dateIso, docType);
+      const isPres = docType === "PRESDOCU";
+      const referenceThreshold = isPres ? "1" : String(Math.max(5, Math.min(20, latestCount || 5)));
+
+      discovered.push({
+        eventId: `politics:fedreg:${docType.toLowerCase()}:${target.dateIso}`,
+        providerId: id,
+        category: "politics",
+        title: isPres
+          ? `US Presidential Documents on ${target.dateIso}`
+          : `US Federal Final Rules on ${target.dateIso}`,
+        sourceIdentifier: `${docType}:${target.dateIso}`,
+        subject: isPres ? "US Presidential Doc" : "US Federal Rules",
+        observationTimestampUtc: utc(target.observationSeconds),
+        tradingEndAtUtc: utc(target.tradingEndSeconds),
+        observationSelection: "DAILY_PUBLICATION_COUNT",
+        maxObservationDelaySeconds: FEDERAL_REGISTER_MAX_DELAY_SECONDS,
+        referenceKind: "forecast",
+        reference: {
+          sourceUrl: targetUrl.href,
+          observedAtUtc: utc(target.observationSeconds),
+          rawBytesSha256: recentRes.rawBytesSha256,
+          value: referenceThreshold,
+          unit: "DOCS",
+        },
+        historicalCheck: {
+          sourceUrl: checkUrl.href,
+          observedAtUtc: utc(nowSeconds),
+          rawBytesSha256: checkRes.rawBytesSha256,
+          value: String(latestCount),
+          unit: "DOCS",
+        },
+      });
+    }
+    return discovered;
+  }
+
+  return {
+    id,
+    supportedCategories: ["politics"],
+    requiresApiKey: false,
+    discoverEvents,
+    health: health(discoverEvents),
+    async fetchEvidence(query) {
+      const parsed = parseFederalRegisterSourceIdentifier(query.sourceIdentifier);
+      if (!parsed) return null;
+      const targetObs = unix(query.observationTimestampUtc);
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (!Number.isFinite(targetObs) || nowSec < targetObs) return null;
+      const dailyRes = await fetchData(id, buildFederalRegisterCountUrl(parsed.publicationDate), request);
+      const dailyTotal = parseFederalRegisterCount(dailyRes?.data);
+      if (!dailyTotal || dailyTotal <= 0) return null;
+      const typeUrl = buildFederalRegisterCountUrl(parsed.publicationDate, parsed.docType);
+      const typeRes = await fetchData(id, typeUrl, request);
+      const typeCount = parseFederalRegisterCount(typeRes?.data);
+      if (!typeRes || typeCount === null) return null;
+      const obs: SourceObservation = {
+        sourceUrl: typeUrl.href,
+        observedAtUtc: utc(nowSec),
+        rawBytesSha256: typeRes.rawBytesSha256,
+        value: String(typeCount),
+        unit: "DOCS",
+      };
+      return evidence(id, query, obs);
     },
   };
 }
