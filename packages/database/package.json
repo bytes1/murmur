@@ -11,7 +11,7 @@
     "db:migrate:deploy": "prisma migrate deploy",
     "db:migrate:status": "prisma migrate status",
     "db:validate": "prisma validate",
-    "build": "tsc --noEmit",
+    "build": "prisma generate && tsc --noEmit",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
