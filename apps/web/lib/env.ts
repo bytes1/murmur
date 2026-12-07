@@ -6,15 +6,34 @@ import {
   type StagePolicyDecision,
 } from "@murmur/core";
 
+function isLocalUrl(url: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    const host = new URL(url).hostname;
+    return host === "localhost" || host === "127.0.0.1" || host === "::1";
+  } catch {
+    return false;
+  }
+}
+
 export function getPublicEnv(): PublicEnv {
   const browserOrigin =
     typeof window !== "undefined" && window.location?.origin
       ? window.location.origin
       : undefined;
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim() || browserOrigin;
-  const runtimeUrl = process.env.NEXT_PUBLIC_RUNTIME_URL?.trim() || appUrl;
+  const isRemoteBrowser = Boolean(browserOrigin && !isLocalUrl(browserOrigin));
+  const rawAppUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  const rawRuntimeUrl = process.env.NEXT_PUBLIC_RUNTIME_URL?.trim();
+  const rawRpcUrl = process.env.NEXT_PUBLIC_SOLANA_RPC_URL?.trim();
+
+  const appUrl =
+    (isRemoteBrowser && isLocalUrl(rawAppUrl) ? undefined : rawAppUrl) ||
+    browserOrigin;
+  const runtimeUrl =
+    (isRemoteBrowser && isLocalUrl(rawRuntimeUrl) ? undefined : rawRuntimeUrl) ||
+    appUrl;
   const solanaRpcUrl =
-    process.env.NEXT_PUBLIC_SOLANA_RPC_URL?.trim() ||
+    (isRemoteBrowser && isLocalUrl(rawRpcUrl) ? undefined : rawRpcUrl) ||
     (runtimeUrl ? `${runtimeUrl.replace(/\/+$/, "")}/api/rpc` : undefined);
 
   return parsePublicEnv({

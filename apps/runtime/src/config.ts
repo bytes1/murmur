@@ -115,17 +115,23 @@ export function parseRuntimeConfig(
 
   const vercelHost =
     env.VERCEL_PROJECT_PRODUCTION_URL?.trim() || env.VERCEL_URL?.trim();
+  const isVercel = env.VERCEL === "1" || Boolean(vercelHost);
+  const isLocalOrigin = (raw: string | undefined) =>
+    Boolean(raw && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(\/|$)/i.test(raw));
   const inferredOrigin = vercelHost
     ? vercelHost.startsWith("http")
       ? vercelHost
       : `https://${vercelHost}`
     : "http://localhost:3000";
-  const appOrigin = (env.NEXT_PUBLIC_APP_URL?.trim() || inferredOrigin).replace(
-    /\/+$/,
-    "",
-  );
+  const rawAppOrigin = env.NEXT_PUBLIC_APP_URL?.trim();
+  const appOrigin = (
+    (isVercel && isLocalOrigin(rawAppOrigin) ? undefined : rawAppOrigin) ||
+    inferredOrigin
+  ).replace(/\/+$/, "");
+  const rawAllowedOrigin = env.RUNTIME_ALLOWED_ORIGIN?.trim();
   const allowedOrigin = (
-    env.RUNTIME_ALLOWED_ORIGIN?.trim() || appOrigin
+    (isVercel && isLocalOrigin(rawAllowedOrigin) ? undefined : rawAllowedOrigin) ||
+    appOrigin
   ).replace(/\/+$/, "");
 
   const qaAllowlist = (env.QA_ALLOWLISTED_WALLETS ?? "")
