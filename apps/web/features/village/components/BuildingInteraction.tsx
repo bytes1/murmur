@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { getCitizenConfigById } from "../config/agent-registry";
 import { getHubById } from "../config/hub-registry";
 import type { RuntimeVillageDataState } from "../hooks/use-runtime-village-data";
+import { VillageMarketBoard, VillageOraclePreview, VillageTrustReceipts } from "./VillageMarketBoard";
 import { findWaypointPath } from "../navigation/nav-graph";
 import {
   useVillageStore,
@@ -135,6 +136,9 @@ export function BuildingInteraction({
         <p className="mt-2.5 text-xs leading-relaxed text-slate-400">
           {selectedHub.description}
         </p>
+        {selectedHub.id === "town-hall" && <div className="mt-3"><VillageMarketBoard runtimeData={runtimeData} /></div>}
+        {selectedHub.id === "oracle-temple" && <VillageOraclePreview runtimeData={runtimeData} />}
+        {selectedHub.id === "agent-embassy" && <VillageTrustReceipts agent={runtimeData.agentsById.get("atlas")} />}
 
         {selectedHub.associatedAgentIds.length > 0 ? (
           <div className="mt-3 space-y-1.5">

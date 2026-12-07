@@ -12,6 +12,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { AgentIdentityBadge } from "@/features/agents";
 import { ActivityLinks } from "@/features/activity/history";
+import { mergeActivity, normalizeActivity } from "@/features/activity/activity";
+import { tradingEnv, useTradingQuery } from "@/features/trading/market-data";
+import { VillageTrustReceipts } from "./VillageMarketBoard";
 import { getCitizenConfigById } from "../config/agent-registry";
 import { getHubById } from "../config/hub-registry";
 import type { RuntimeVillageDataState } from "../hooks/use-runtime-village-data";
@@ -38,6 +41,8 @@ export function CitizenProfilePanel({ runtimeData }: CitizenProfilePanelProps) {
   const followedCitizenId = useVillageStore((s) => s.followedCitizenId);
   const follow = useVillageStore((s) => s.setFollowedCitizenId);
   const viewMode = useVillageStore((s) => s.viewMode);
+  const history = useTradingQuery<{ events: unknown[] }>(selectedCitizenId
+    ? `/api/activity?limit=30&agentId=${encodeURIComponent(selectedCitizenId)}` : null);
 
   if (!selectedCitizenId) return null;
 
@@ -49,7 +54,13 @@ export function CitizenProfilePanel({ runtimeData }: CitizenProfilePanelProps) {
   const homeHub = getHubById(citizen.homeHubId);
   const currentHub = pose ? getHubById(pose.currentHubId) : homeHub;
   const isExecution = citizen.kind === "execution_agent";
-  const latestActivity = runtimeData.recentActivity.find((event) => event.agentId === citizen.id);
+  const recorded = (history.data?.events ?? []).flatMap((raw) => {
+    const event = normalizeActivity(raw, tradingEnv.appStage);
+    return event?.agentId === citizen.id ? [event] : [];
+  });
+  const activity = mergeActivity(recorded, runtimeData.recentActivity.filter((event) => event.agentId === citizen.id)).events;
+  const latestActivity = activity[0];
+  const latestEvidence = activity.find((event) => event.evidenceHash);
 
   const handleWalkToCitizen = () => {
     const livePos = villageFrameState.citizens.get(citizen.id);
@@ -66,7 +77,7 @@ export function CitizenProfilePanel({ runtimeData }: CitizenProfilePanelProps) {
   };
 
   return (
-    <div className="pointer-events-auto w-full max-w-sm rounded-2xl border border-slate-700/85 bg-[#08101c]/92 p-3.5 shadow-2xl backdrop-blur-md">
+    <div className="pointer-events-auto max-h-[68dvh] w-full max-w-sm overflow-y-auto rounded-2xl border border-slate-700/85 bg-[#08101c]/92 p-3.5 shadow-2xl backdrop-blur-md">
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -186,11 +197,22 @@ export function CitizenProfilePanel({ runtimeData }: CitizenProfilePanelProps) {
         )}
       </div>
 
-      {latestActivity && <div className="mt-2 space-y-1 rounded border border-slate-700 p-2 text-xs text-slate-200">
-        <p>Last recorded activity · {latestActivity.summary} · {latestActivity.status}</p><ActivityLinks item={latestActivity} />
-      </div>}
+      <div className="mt-2 space-y-1 text-xs text-slate-200">
+        <details className="rounded border border-slate-700 p-2">
+          <summary className="cursor-pointer font-medium">What are you doing?</summary>
+          <p className="mt-1">{latestActivity ? `Last recorded activity · ${latestActivity.summary} · ${latestActivity.status}`
+            : history.loading ? "Reading recorded activity…" : history.error ? "Activity is unavailable." : "No recent work recorded."}</p>
+          {latestActivity?.detail && <p>{latestActivity.detail}</p>}
+          {latestActivity && <ActivityLinks item={latestActivity} />}
+        </details>
+        <details className="rounded border border-slate-700 p-2">
+          <summary className="cursor-pointer font-medium">Show your evidence</summary>
+          {latestEvidence ? <ActivityLinks item={latestEvidence} /> : <p className="mt-1">No evidence in this agent’s recent activity.</p>}
+          <VillageTrustReceipts agent={liveRuntime} />
+        </details>
+      </div>
       <div className="mt-3.5 flex flex-wrap items-center gap-2">
-        <Button
+        {viewMode === "3d" && <Button
           type="button"
           variant="outline"
           size="sm"
@@ -199,7 +221,7 @@ export function CitizenProfilePanel({ runtimeData }: CitizenProfilePanelProps) {
         >
           <Footprints className="h-3.5 w-3.5" />
           Walk to {citizen.name}
-        </Button>
+        </Button>}
         {viewMode === "3d" && <Button variant="outline" size="sm" onClick={() => follow(followedCitizenId === citizen.id ? null : citizen.id)}>
           {followedCitizenId === citizen.id ? "Stop following" : `Follow ${citizen.name}`}
         </Button>}

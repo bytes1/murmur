@@ -1,5 +1,8 @@
 "use client";
 
+import { CitizenProfilePanel } from "./CitizenProfilePanel";
+import { VillageMarketBoard, VillageOraclePreview, VillageTrustReceipts } from "./VillageMarketBoard";
+
 import Link from "next/link";
 import { ArrowRight, Compass, Cpu, Shield, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -43,6 +46,7 @@ export function Village2DFallback({
 }: Village2DFallbackProps) {
   const selectedHubId = useVillageStore((s) => s.selectedHubId);
   const setSelectedHubId = useVillageStore((s) => s.setSelectedHubId);
+  const selectCitizen = useVillageStore((s) => s.setSelectedCitizenId);
   const setViewMode = useVillageStore((s) => s.setViewMode);
   const webglError = useVillageStore((s) => s.webglError);
   const setWebglError = useVillageStore((s) => s.setWebglError);
@@ -161,6 +165,8 @@ export function Village2DFallback({
                     <p className="mt-1.5 text-xs text-slate-400">
                       {hub.subtitle}
                     </p>
+                    {!compact && active && hub.id === "oracle-temple" && <VillageOraclePreview runtimeData={runtimeData} />}
+                    {!compact && active && hub.id === "agent-embassy" && <VillageTrustReceipts agent={runtimeData.agentsById.get("atlas")} />}
                   </div>
 
                   <div className="mt-3 flex items-center justify-between gap-2">
@@ -187,6 +193,7 @@ export function Village2DFallback({
           </div>
         </div>
 
+        {!compact && <VillageMarketBoard runtimeData={runtimeData} />}
         {!compact ? (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="rounded-xl border border-slate-800 bg-[#0b1322] p-4">
@@ -198,9 +205,11 @@ export function Village2DFallback({
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {VILLAGE_EXECUTION_AGENTS.map((agent) => (
-                  <div
+                  <button
+                    type="button"
                     key={agent.id}
-                    className="rounded-lg border border-slate-800/80 bg-[#070d17] px-2.5 py-2"
+                    onClick={() => selectCitizen(agent.id)}
+                    className="rounded-lg border border-slate-800/80 bg-[#070d17] px-2.5 py-2 text-left hover:border-cyan-500"
                   >
                     <div className="flex items-center justify-between gap-1">
                       <span className="flex items-center gap-1.5 text-xs font-medium text-white">
@@ -217,7 +226,7 @@ export function Village2DFallback({
                     <p className="mt-0.5 text-[10px] text-slate-400">
                       {agent.roleLabel}
                     </p>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -231,9 +240,11 @@ export function Village2DFallback({
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {VILLAGE_SUPPORTING_SERVICES.map((svc) => (
-                  <div
+                  <button
+                    type="button"
                     key={svc.id}
-                    className="rounded-lg border border-slate-800/80 bg-[#070d17] px-2.5 py-2"
+                    onClick={() => selectCitizen(svc.id)}
+                    className="rounded-lg border border-slate-800/80 bg-[#070d17] px-2.5 py-2 text-left hover:border-cyan-500"
                   >
                     <div className="flex items-center justify-between gap-1">
                       <span className="flex items-center gap-1.5 text-xs font-medium text-slate-200">
@@ -250,14 +261,20 @@ export function Village2DFallback({
                     <p className="mt-0.5 text-[10px] text-slate-400">
                       {svc.roleLabel}
                     </p>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
           </div>
         ) : null}
+        {!compact && <VillageCitizenDetails runtimeData={runtimeData} />}
         {!compact && <ActivityHistory title="Village activity" />}
       </div>
     </div>
   );
+}
+
+function VillageCitizenDetails({ runtimeData }: { runtimeData: RuntimeVillageDataState }) {
+  const selected = useVillageStore((s) => s.selectedCitizenId);
+  return selected ? <div className="sticky bottom-0 z-10 flex justify-center"><CitizenProfilePanel runtimeData={runtimeData} /></div> : null;
 }

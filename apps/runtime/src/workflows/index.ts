@@ -14,7 +14,7 @@ import { z } from "zod";
 import type { MurmurDurableScheduler } from "../scheduler/boss";
 import { MURMUR_QUEUES } from "../scheduler/boss";
 import type { WorkflowConfig } from "./config";
-import { createResearchModel, type ResearchModel } from "./research";
+import { createResearchModel, runAttributedResearch, type ResearchModel } from "./research";
 import { commerceActivity } from "../commerce/repository";
 import {
   atlasSchema, eventSchema, POLICY_VERSION, PolicyRejection, researchSchema, WorkflowBlocked,
@@ -228,10 +228,10 @@ export function createMarketWorkflow(deps: WorkflowDependencies) {
           case "RESEARCHING": {
             if (!model) throw new WorkflowBlocked("AI_CREDENTIALS_REQUIRED");
             const research = deps.paidResearch ? await deps.paidResearch(sourceEventId) : {
-              id: `research:${sourceEventId}:1`, model: model.id, promptVersion: POLICY_VERSION,
+              id: `research:${sourceEventId}:1`, promptVersion: POLICY_VERSION,
               researchedAtUtc: now().toISOString(), sourceReferences: [event.reference.sourceUrl, event.historicalCheck.sourceUrl],
               evidenceHashes: [event.reference.rawBytesSha256, event.historicalCheck.rawBytesSha256], freshness: "verified" as const,
-              assessment: researchSchema.parse(await model.research(event)) };
+              ...await runAttributedResearch(model, event) };
             if (!await advance(task, "RESEARCHED", "sage", "research.completed", { ...progress, research })) return;
             break;
           }

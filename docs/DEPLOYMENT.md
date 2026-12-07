@@ -48,7 +48,7 @@ Set **public** build variables (`NEXT_PUBLIC_*`) and **server-only** secrets on 
   - `ORBITFLARE_RPC_URL` & `SOLANA_DEVNET_GENESIS_HASH=EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG`
   - `AGENT_MASTER_SEED` (exact 64-byte base64 seed matching committed Agent Cards; never regenerate) & `AGENT_WALLET_DERIVATION_VERSION=1`
   - `RUNTIME_ALLOWED_ORIGIN=https://<your-vercel-domain>` & `EXTERNAL_API_ORIGIN=https://<your-vercel-domain>`
-  - `GOOGLE_GENERATIVE_AI_API_KEY` (or `OPENAI_API_KEY`) for Sage/Atlas
+  - AI provider keys and routing settings from the [AI model routing](#ai-model-routing) section
   - `ADMIN_API_SECRET` (protects `POST /api/admin/inngest/trigger` & `/api/admin/*`)
   - `INNGEST_SIGNING_KEY` & `INNGEST_EVENT_KEY` (auto-injected when linking the official Inngest Vercel Integration, or pasted from Inngest Cloud)
   - **Execution switches (safe QA defaults):**
@@ -61,9 +61,29 @@ Set **public** build variables (`NEXT_PUBLIC_*`) and **server-only** secrets on 
 1. Apply pending Prisma migrations against the **dedicated Neon QA branch** direct URL (`pnpm db:migrate:deploy`).
 2. Deploy to Vercel and connect the **Inngest Vercel Integration** (or register `https://<your-vercel-domain>/api/inngest` in Inngest Cloud). Confirm all 4 functions sync (`murmur-market-cycle`, `murmur-oracle-market-lifecycle`, `murmur-oracle-reconcile-sweep`, `murmur-trading-analysis-cycle`).
 3. Verify `GET https://<your-vercel-domain>/api/health` returns `200 ok`, `agentBootIntegrity.mode: "verified_ready"`, and `pgBoss.schema: "inngest"`.
-4. **Phase A (Read-only discovery smoke):** Leave `ENABLE_AUTONOMOUS_EXECUTION=false` and `ENABLE_INNGEST_QA_EXECUTION=false`. Wait for a 6-hour UTC cron (`00:00`, `06:00`, `12:00`, `18:00 UTC`) or trigger `POST /api/admin/inngest/trigger` with `{ "kind": "market_cycle", "operatorAuthorized": false }`. Verify Echo -> Sage -> Atlas -> Sentinel complete in Inngest logs and Neon records `DISCOVERY_ONLY_NO_EXECUTION` without sending any Solana transaction.
+4. **Phase A (Read-only discovery smoke):** Leave `ENABLE_AUTONOMOUS_EXECUTION=false` and `ENABLE_INNGEST_QA_EXECUTION=false`. Wait for a configured discovery slot or trigger `POST /api/admin/inngest/trigger` with `{ "kind": "market_cycle", "operatorAuthorized": false }`. Verify Echo -> Sage -> Atlas -> Sentinel complete in Inngest logs and Neon records `DISCOVERY_ONLY_NO_EXECUTION` without sending any Solana transaction. The Town Hall market board shows the next configured slot for each enabled category.
 5. **Phase B (Single operator-authorized QA market):** After `ProtocolConfig`, Concordium registrations, and devnet agent SOL/mUSDC are verified, set `ENABLE_INNGEST_QA_EXECUTION=true` in Vercel QA env and send `POST /api/admin/inngest/trigger` (`Authorization: Bearer <ADMIN_API_SECRET>`) with `{ "kind": "market_cycle", "operatorAuthorized": true }`. Verify separate durable steps (`authorize-and-reserve` -> `create-market` -> `fund-market` -> `publish-market` -> `schedule-market-oracle`) and inspect the spawned `murmur-oracle-market-lifecycle` run sleeping until `observationAtUtc`.
 6. **Local Inngest Dev Server:** Run `pnpm --filter @murmur/web dev` on port `3000` and `npx inngest-cli@latest dev -u http://localhost:3000/api/inngest` (with `INNGEST_DEV=1` locally) to test cron triggers, retries, and `step.sleepUntil` locally.
+
+### AI model routing
+
+Add keys to the Vercel project's server environment and redeploy. The example below routes discovery research and oracle reasoning through Groq and routes market drafting and trading analysis through OpenRouter's free model router. Both providers must be enabled on your accounts. Free quotas and model availability can vary.
+
+```dotenv
+AI_PROVIDER=groq
+AI_SAGE_PROVIDER=groq
+AI_ATLAS_PROVIDER=openrouter
+AI_TRADING_PROVIDER=openrouter
+AI_ORACLE_PROVIDER=groq
+AI_FALLBACK_PROVIDERS=openrouter,groq
+GROQ_API_KEY=
+OPENROUTER_API_KEY=
+```
+
+- Set `AI_ATLAS_PROVIDER=xai` and configure `XAI_API_KEY` to use xAI Grok for market drafting. Check xAI billing before using it. Groq and xAI Grok use separate accounts and API keys.
+- To use Google or OpenAI, select `google` with `GOOGLE_GENERATIVE_AI_API_KEY` or `openai` with `OPENAI_API_KEY`. Existing single-provider settings continue to work.
+- Use `AI_<PROVIDER>_MODEL` to override a provider's model. An existing `AI_MODEL` takes precedence for the default `AI_PROVIDER`. OpenRouter defaults to `openrouter/free` and requests schema-capable routing. An explicit model override can select a paid model.
+- The runtime tries up to three distinct configured providers in order on throttling, timeouts, or upstream failures. Omit `AI_FALLBACK_PROVIDERS` to use only the selected provider. Research records identify the model that returned the report. Server-side policy, stage gates, and signers still control execution.
 
 ## Legacy Always-On Runtime (Optional Railway Fallback)
 

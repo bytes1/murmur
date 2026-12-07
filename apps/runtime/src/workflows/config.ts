@@ -7,6 +7,7 @@ import {
   type EspnSportsLeaguePath,
   type FederalRegisterDocType,
 } from "@murmur/data-providers";
+import { parseModelRouting } from "./model-routing";
 
 function integer(env: Record<string, string | undefined>, key: string, fallback: number, min: number, max: number) {
   const raw = env[key]?.trim() || String(fallback);
@@ -18,11 +19,7 @@ function integer(env: Record<string, string | undefined>, key: string, fallback:
 }
 
 export function parseWorkflowConfig(env: Record<string, string | undefined>) {
-  const aiProvider = env.AI_PROVIDER?.trim() || "google";
-  if (aiProvider !== "google" && aiProvider !== "openai") throw new Error("Invalid AI_PROVIDER.");
-  const aiModel = env.AI_MODEL?.trim() || (aiProvider === "google" ? "gemini-3.5-flash-lite" : "gpt-5-mini");
-  if (!/^[a-zA-Z0-9._-]{1,90}$/.test(aiModel)) throw new Error("Invalid AI_MODEL.");
-  const aiKey = (aiProvider === "google" ? env.GOOGLE_GENERATIVE_AI_API_KEY : env.OPENAI_API_KEY)?.trim() || null;
+  const modelRouting = parseModelRouting(env);
   const assets = [...new Set((env.DISCOVERY_CRYPTO_ASSETS?.trim() || CRYPTO_ASSETS.join(",")).split(",").map((asset) => asset.trim()))];
   if (!assets.every((asset) => CRYPTO_ASSETS.some((supported) => supported === asset))) throw new Error("Invalid DISCOVERY_CRYPTO_ASSETS.");
   const supportedLeagues = ESPN_SPORTS_LEAGUES.map((l) => l.path);
@@ -55,7 +52,7 @@ export function parseWorkflowConfig(env: Record<string, string | undefined>) {
     discoveryIntervalSeconds, assets: assets as CryptoAsset[],
     sportsLeagues: sportsLeagues as EspnSportsLeaguePath[],
     politicsDocTypes: [...FEDERAL_REGISTER_DOC_TYPES] as FederalRegisterDocType[],
-    aiProvider, aiModel, aiKey,
+    ...modelRouting,
     pythUrl,
     pythKey: env.PYTH_API_KEY?.trim() || null,
     liquidityMicro: liquidity,

@@ -1,5 +1,6 @@
 import { cron, NonRetriableError } from "inngest";
 import { z } from "zod";
+import { runAttributedResearch } from "../workflows/research";
 import {
   evaluateStagePolicy,
   hashCanonicalJson,
@@ -89,6 +90,18 @@ const TERMINAL_SLOT_STATUSES = new Set([
 
 function asInputJson(value: unknown): Prisma.InputJsonValue {
   return value as Prisma.InputJsonValue;
+}
+
+async function recordPhaseActivity(ctx: InngestRuntimeContext, taskId: string, progress: SlotProgress,
+  type: string, agentId: string) {
+  const eventId = `inngest:${taskId}:${type}`;
+  await ctx.db.prisma.$transaction(async (tx) => {
+    await tx.activityEvent.upsert({ where: { eventId }, update: {}, create: {
+      eventId, type, agentId, stage: progress.stage, marketId: progress.marketId ?? null,
+      payloadJson: { workflowId: taskId, sourceEventId: progress.sourceEventId ?? null,
+        proposalId: progress.proposalId ?? null, status: type === "market.proposed" ? "PROPOSED" : "STARTED" },
+    } });
+  });
 }
 
 async function updateSlotRecord(
@@ -420,10 +433,11 @@ export async function executeMarketCycle(params: {
         });
         const event = eventSchema.parse(source.rawPayloadJson);
         validateEvent(event, ctx.workflowConfig, now());
-        const assessment = researchSchema.parse(await ctx.model.research(event));
+        await recordPhaseActivity(ctx, claimed.taskId, progress, "research.started", "sage");
+        const { assessment, model } = await runAttributedResearch(ctx.model, event);
         const research = {
           id: `research:${source.id}:1`,
-          model: ctx.model.id,
+          model,
           promptVersion: POLICY_VERSION,
           researchedAtUtc: now().toISOString(),
           sourceReferences: [event.reference.sourceUrl, event.historicalCheck.sourceUrl],
@@ -484,6 +498,7 @@ export async function executeMarketCycle(params: {
               ctx.workflowConfig.liquidityMicro,
             ),
           );
+          await recordPhaseActivity(ctx, claimed.taskId, progress, "market.proposed", "atlas");
           const validated = await validateProposal(event, draft, ctx.workflowConfig, now());
 
           const createdProposal = await ctx.db.prisma.$transaction(async (tx) => {
@@ -643,6 +658,7 @@ export async function executeMarketCycle(params: {
           throw new NonRetriableError("CREATE_TRANSACTION_FAILED");
         }
         try {
+          await recordPhaseActivity(ctx, claimed.taskId, progress, "market.creation_started", "atlas");
           const marketId = await ctx.finance.create(progress.proposalId!, claimed.stage);
           const nextProgress: SlotProgress = { ...progress, marketId };
           await updateSlotRecord(ctx, claimed.taskId, "REGISTERED", nextProgress, {
@@ -685,6 +701,7 @@ export async function executeMarketCycle(params: {
           });
           throw new NonRetriableError("FUND_TRANSACTION_FAILED");
         }
+        await recordPhaseActivity(ctx, claimed.taskId, progress, "market.funding_started", "mint");
         await ctx.finance.fund(progress.proposalId!, progress.marketId!, claimed.stage);
         const nextProgress: SlotProgress = { ...progress, funded: true };
         await updateSlotRecord(ctx, claimed.taskId, "FUNDED", nextProgress, {

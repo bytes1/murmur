@@ -154,7 +154,7 @@ export async function withInngestContext<T>(
       keeper,
       rpc,
       summaryModel: oracleConfig.aiSummariesEnabled
-        ? workflowLanguageModel(workflowConfig)
+        ? workflowLanguageModel(workflowConfig, "oracle")
         : null,
     });
 

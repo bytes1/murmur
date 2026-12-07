@@ -13,7 +13,7 @@ import type { MurmurDurableScheduler } from "../scheduler/boss";
 import { MURMUR_QUEUES as queues } from "../scheduler/boss";
 import type { WorkflowConfig } from "../workflows/config";
 import { eventSchema, POLICY_VERSION, researchSchema, validateEvent, WorkflowBlocked } from "../workflows/proposals";
-import type { ResearchModel } from "../workflows/research";
+import { runAttributedResearch, type ResearchModel } from "../workflows/research";
 import { CommerceError, purchaseConfig, SAGE_SERVICE, type CommerceConfig } from "./config";
 import type { CommerceChain } from "./concordium";
 import { AUTH_HEADER, digestSchema, resourceBody, sha256, type createCommerceIdentity } from "./identity";
@@ -136,13 +136,13 @@ export function createCommerceService(deps: {
     const { event } = await eventFor(row.sourceEventId, row.eventHash);
     await eligibleTask(row.sourceEventId);
     const claim = await repo.change(row, "PREPARING", { nextAttemptAt: new Date(Date.now() + 60_000) });
-    const assessment = researchSchema.parse(await model.research(event));
+    const research = await runAttributedResearch(model, event);
     // A locally prepared report remains private until the associated chain receipt is verified.
     const observation = (value: typeof event.reference) => ({ value: value.value, unit: value.unit, observedAtUtc: value.observedAtUtc });
-    const draft = reportDraft.parse({ model: model.id, promptVersion: POLICY_VERSION, researchedAtUtc: new Date().toISOString(),
+    const draft = reportDraft.parse({ model: research.model, promptVersion: POLICY_VERSION, researchedAtUtc: new Date().toISOString(),
       sourceReferences: [event.reference.sourceUrl, event.historicalCheck.sourceUrl],
       evidenceHashes: [event.reference.rawBytesSha256, event.historicalCheck.rawBytesSha256],
-      freshness: "verified", assessment, event: { category: event.category, subject: event.subject,
+      freshness: "verified", assessment: research.assessment, event: { category: event.category, subject: event.subject,
         observationTimestampUtc: event.observationTimestampUtc, reference: observation(event.reference), historical: observation(event.historicalCheck) } });
     return repo.change(claim, "PAYMENT_REQUIRED", { reportJson: draft as Prisma.InputJsonValue,
       quoteExpiresAt: new Date(Date.now() + (config.timeoutSeconds + 35) * 1000), nextAttemptAt: null, reason: null }, "payment_required");

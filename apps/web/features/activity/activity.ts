@@ -3,6 +3,7 @@ export type Activity = {
   id: string; sequence: string; type: string; agentId: string | null; marketId: string | null;
   txSignature: string | null; createdAt: string; category: string | null; evidenceHash: string | null;
   summary: string; detail?: string; outcome?: string;
+  workflowId?: string; sourceEventId?: string;
   status: "started" | "pending" | "completed" | "confirmed" | "blocked" | "failed" | "abstained" | "recorded";
   commerce?: { requestId: string; transactionHash: string | null; amountAtomic: string | null; asset: string | null;
     decimals: number | null; buyer: string | null; provider: string | null };
@@ -22,6 +23,8 @@ export function normalizeActivity(raw: unknown, stage: string): Activity | null 
   const createdAt = text(e.createdAtUtc, /^\d{4}-\d\d-\d\dT[^\s]{1,30}$/);
   if (e.stage !== stage || !sequence || !eventId || !type || !createdAt || !Number.isFinite(Date.parse(createdAt))) return null;
   const p = (e.payload && typeof e.payload === "object" ? e.payload : {}) as Record<string, unknown>;
+  const workflowId = text(p.workflowId, id);
+  const sourceEventId = text(p.sourceEventId, /^(source:[a-f0-9]{64}|[a-zA-Z0-9_-]{1,100})$/);
   const externalWallet = type.startsWith("external.") ? text(p.externalWallet, /^[1-9A-HJ-NP-Za-km-z]{32,44}$/) : null;
   const submissionId = text(p.submissionId, /^[A-Za-z0-9_-]{1,88}$/);
   const txSignature = text(e.txSignature, /^[1-9A-HJ-NP-Za-km-z]{64,88}$/);
@@ -40,6 +43,8 @@ export function normalizeActivity(raw: unknown, stage: string): Activity | null 
   return { id: eventId, sequence, type, createdAt, agentId: text(e.agentId, id), marketId: text(e.marketId, id), txSignature,
     category: text(p.category, /^(crypto|sports|weather|politics)$/), evidenceHash: text(p.evidenceHash, /^[a-f0-9]{64}$/),
     status, summary: label.charAt(0).toUpperCase() + label.slice(1),
+    ...(workflowId ? { workflowId } : {}),
+    ...(sourceEventId ? { sourceEventId } : {}),
     ...(detailText ? { detail: detailText } : {}),
     ...(outcomeText ? { outcome: outcomeText } : {}),
     ...(externalWallet && submissionId ? { external: { wallet: externalWallet, submissionId } } : {}),

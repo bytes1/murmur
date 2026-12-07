@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { readVillageMarketBoard } from "./village";
 import { cors } from "hono/cors";
 import {
   ALL_MURMUR_CITIZENS,
@@ -59,6 +60,7 @@ export function createRuntimeApp(params: {
   demoRoutes?: ReturnType<typeof import("../demo/routes").createDemoRoutes>;
   commerceRoutes?: readonly Hono[];
   externalRoutes?: Hono;
+  villageSchedule?: Parameters<typeof readVillageMarketBoard>[2];
 }): Hono {
   const { config, db, probes, keeper } = params;
   const challenges =
@@ -650,6 +652,11 @@ export function createRuntimeApp(params: {
   app.get("/api/markets/:id/quote", getQuote);
   if (params.externalRoutes) app.get("/api/v1/markets/:id/quote", getQuote);
 
+  app.get("/api/village/market-board", async (c) => c.json(
+    await readVillageMarketBoard(db, config.appStage, params.villageSchedule),
+    200, { "Cache-Control": "public, max-age=10" },
+  ));
+
   app.get("/api/activity", async (c) => {
     const afterParam = c.req.query("after");
     const limitParam = Number.parseInt(c.req.query("limit") ?? "50", 10) || 50;
@@ -675,8 +682,9 @@ export function createRuntimeApp(params: {
 
     const agentId = c.req.query("agentId");
     const marketId = c.req.query("marketId");
-    if ([agentId, marketId].some((id) => id !== undefined && !/^[a-zA-Z0-9_-]{1,100}$/.test(id))) return c.json({ error: "Invalid activity scope." }, 400);
-    const events = await readRecentPublicActivityEvents(db.prisma, limitParam, config.appStage, { agentId, marketId });
+    const workflowId = c.req.query("workflowId");
+    if ([agentId, marketId, workflowId].some((id) => id !== undefined && !/^[a-zA-Z0-9_-]{1,100}$/.test(id))) return c.json({ error: "Invalid activity scope." }, 400);
+    const events = await readRecentPublicActivityEvents(db.prisma, limitParam, config.appStage, { agentId, marketId, workflowId });
     return c.json({ events, watermark: events[0]?.sequence ?? "0", stage: config.appStage });
   });
 

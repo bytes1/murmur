@@ -148,12 +148,14 @@ export async function readRecentPublicActivityEvents(
   prisma: PrismaClient,
   limit = 50,
   stage?: "qa" | "public",
-  scope?: { marketId?: string; agentId?: string },
+  scope?: { marketId?: string; agentId?: string; workflowId?: string },
 ): Promise<PublicActivityEventDTO[]> {
   const boundedLimit = Math.max(1, Math.min(200, limit));
+  const { workflowId, ...directScope } = scope ?? {};
   const rows = await withNeonRetry(() =>
     prisma.activityEvent.findMany({
-      where: { ...(stage ? { stage } : {}), ...scope },
+      where: { ...(stage ? { stage } : {}), ...directScope,
+        ...(workflowId ? { payloadJson: { path: ["workflowId"], equals: workflowId } } : {}) },
       orderBy: { sequence: "desc" },
       take: boundedLimit,
     }),

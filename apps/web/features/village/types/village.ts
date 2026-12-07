@@ -112,6 +112,17 @@ export interface RuntimeConfigSnapshot {
 
 export type RuntimeActivityItem = import("../../activity/activity").Activity;
 
+export type VillageMarketFollow = { title: string; workflowId?: string; marketId?: string; sourceEventId?: string };
+export type VillageMarketSnapshot = { id: string; category: string; title: string; tradingEndAtUtc: string;
+  observationAtUtc: string; onchainStatus: string; marketRecordPda: string | null; proposal?: { sourceEventId: string | null } };
+export type VillageMarketBoardSnapshot = {
+  stage: string;
+  discoveryEnabled: boolean | null;
+  schedules: readonly { category: string; nextSlotAtUtc: string }[];
+  runs: readonly { id: string; title: string | null; category: string | null; status: string; reason: string | null;
+    agentId: string; slotAtUtc: string | null; updatedAt: string; marketId: string | null; sourceEventId: string | null }[];
+};
+
 /**
  * Typed live event contract consumed by AgentController.
  * Part 05 uses ambient patrol when no live SSE command is active;

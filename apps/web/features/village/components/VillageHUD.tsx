@@ -34,6 +34,7 @@ import { ActivityPanel } from "./ActivityPanel";
 import { BuildingInteraction } from "./BuildingInteraction";
 import { CitizenProfilePanel } from "./CitizenProfilePanel";
 import { Minimap } from "./Minimap";
+import { VillageMarketBoard } from "./VillageMarketBoard";
 
 interface VillageHUDProps {
   runtimeData: RuntimeVillageDataState;
@@ -126,6 +127,7 @@ export function VillageHUD({ runtimeData, containerRef }: VillageHUDProps) {
   const setControlsHelpOpen = useVillageStore((s) => s.setControlsHelpOpen);
   const followedCitizenId = useVillageStore((s) => s.followedCitizenId);
   const stopFollowing = useVillageStore((s) => s.setFollowedCitizenId);
+  const followMarket = useVillageStore((s) => s.setFollowedMarket);
   const setActivityPanelOpen = useVillageStore((s) => s.setActivityPanelOpen);
   const setDistrictDrawerOpen = useVillageStore((s) => s.setDistrictDrawerOpen);
   const fastTravelToHub = useVillageStore((s) => s.fastTravelToHub);
@@ -133,6 +135,7 @@ export function VillageHUD({ runtimeData, containerRef }: VillageHUDProps) {
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [minimapOpenMobile, setMinimapOpenMobile] = useState(false);
+  const [marketBoardOpen, setMarketBoardOpen] = useState(false);
 
   const isOverviewZoom =
     playerPose.cameraDistance >
@@ -250,7 +253,8 @@ export function VillageHUD({ runtimeData, containerRef }: VillageHUDProps) {
 
         {/* Top-Right HUD Controls */}
         <div className="pointer-events-auto flex shrink-0 flex-wrap items-center justify-end gap-1 sm:gap-1.5">
-          {followedCitizenId && <Button variant="outline" size="xs" onClick={() => stopFollowing(null)}>Stop following</Button>}
+          {followedCitizenId && <Button variant="outline" size="xs" onClick={() => { stopFollowing(null); followMarket(null); }}>Stop following</Button>}
+          <Button variant="outline" size="sm" aria-expanded={marketBoardOpen} onClick={() => setMarketBoardOpen((open) => !open)}>Markets</Button>
           <span role="status" className="rounded border bg-background/90 px-2 py-1 text-[10px]">
             {runtimeData.status === "connected" ? "Live" : runtimeData.status === "offline" ? "Offline" : "Connecting"}
           </span>
@@ -388,6 +392,9 @@ export function VillageHUD({ runtimeData, containerRef }: VillageHUDProps) {
       {/* Middle Floating Layer (strictly bounded, overlays never push bottom HUD) */}
       <div className="relative min-h-0 flex-1">
         <ActivityPanel runtimeData={runtimeData} />
+        {marketBoardOpen && <div className="pointer-events-auto absolute top-16 left-0 z-30 w-[min(26rem,calc(100vw-1.75rem))]">
+          <VillageMarketBoard runtimeData={runtimeData} onClose={() => setMarketBoardOpen(false)} />
+        </div>}
 
         {/* Graphics Settings Popover */}
         {settingsOpen ? (

@@ -123,7 +123,7 @@ export function createDemoController(deps: Parameters<typeof createTradingWorkfl
         return queued(queues.MARKET_PIPELINE, task.id, { id: task.id });
       }
       case "analyze":
-        if (!deps.config.analysis || !workflow.aiKey) throw new WorkflowUnavailable("ANALYSIS_DISABLED");
+        if (!deps.config.analysis || !workflow.aiRoutes.trading.length) throw new WorkflowUnavailable("ANALYSIS_DISABLED");
         await trading.analyze(command.agentId);
         return handled(command.kind, command.agentId);
       case "execute_trade":
@@ -345,7 +345,7 @@ export function createDemoController(deps: Parameters<typeof createTradingWorkfl
           select: { id: true, kind: true, status: true, document: true, marketId: true, sourceEventId: true,
             createdAt: true, controller: { select: { wallet: true, name: true, status: true } } } })),
         commerce: deps.commerce ? await collect(deps.commerce.status()) : null,
-        infrastructure: { pooled, direct, queue: schedulerStatus, solana: chain, aiProviderConfigured: Boolean(workflow.aiKey),
+        infrastructure: { pooled, direct, queue: schedulerStatus, solana: chain, aiProviderConfigured: Boolean(workflow.aiRoutes.sage.length && workflow.aiRoutes.atlas.length),
           historicalPythConfigured: Boolean(workflow.pythKey) },
         blockchain: { murmurProgram: MURMUR_PROGRAM_ID, predict: PREDICT_DEVNET_CONFIG.programId,
           collateralMint: PREDICT_DEVNET_CONFIG.collateralMint, authorityMode: FROZEN_MARKET_AUTHORITY_MODE,

@@ -16,6 +16,7 @@ import type {
   PlayerPose,
   Vector2Tuple,
   VillageCitizenEventCommand,
+  VillageMarketFollow,
   VillageViewMode,
 } from "../types/village";
 
@@ -186,6 +187,8 @@ export interface VillageStoreState {
   /** Citizen currently inspected in CitizenProfilePanel. */
   selectedCitizenId: string | null;
   followedCitizenId: string | null;
+  followedMarket: VillageMarketFollow | null;
+  setFollowedMarket: (market: VillageMarketFollow | null) => void;
   setFollowedCitizenId: (id: string | null) => void;
   /** Optional target destination shown on minimap & ground ring. */
   activeDestination: Vector2Tuple | null;
@@ -241,6 +244,7 @@ export const useVillageStore = create<VillageStoreState>((set, get) => ({
   nearbyHubId: "central-plaza",
   selectedHubId: null,
   selectedCitizenId: null,
+  followedMarket: null,
   activeDestination: null,
   citizenSnapshots: [...villageFrameState.citizens.values()],
   liveCitizenCommands: {},
@@ -294,6 +298,8 @@ export const useVillageStore = create<VillageStoreState>((set, get) => ({
 
   setSelectedCitizenId: (selectedCitizenId) =>
     set({ selectedCitizenId, selectedHubId: null }),
+
+  setFollowedMarket: (followedMarket) => set({ followedMarket, followedCitizenId: null }),
 
   setNearbyHubId: (nearbyHubId) => set({ nearbyHubId }),
 

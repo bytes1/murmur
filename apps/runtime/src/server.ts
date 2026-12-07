@@ -198,7 +198,7 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
     boot: bootAssertion,
     keeper,
     summaryModel: oracleConfig.aiSummariesEnabled
-      ? workflowLanguageModel(workflowConfig)
+      ? workflowLanguageModel(workflowConfig, "oracle")
       : null,
   });
 

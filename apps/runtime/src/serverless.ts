@@ -137,7 +137,7 @@ async function buildServerlessRuntimeApp(): Promise<Hono> {
     boot,
     keeper,
     summaryModel: oracleConfig.aiSummariesEnabled
-      ? workflowLanguageModel(workflowConfig)
+      ? workflowLanguageModel(workflowConfig, "oracle")
       : null,
   });
 
@@ -284,6 +284,7 @@ async function buildServerlessRuntimeApp(): Promise<Hono> {
     oracleService,
     commerceRoutes: [commerceReads.app, inngestAdminRoutes],
     externalRoutes,
+    villageSchedule: workflowConfig,
     probes: {
       async getOrbitFlareStatus() {
         const now = Date.now();
