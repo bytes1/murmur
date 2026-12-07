@@ -4,11 +4,28 @@
   "agentId": "mint",
   "name": "Murmur Mint",
   "description": "Treasury Steward: Executes bounded mUSDC liquidity deposits and bounded SOL funding using its dedicated wallet.",
-  "url": "http://localhost:3000/agents/mint/v1/agent-card.json",
+  "url": "https://murmurmarket.vercel.app/agents/mint/v1/agent-card.json",
   "version": "1.0.0",
+  "type": "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
+  "image": "https://murmurmarket.vercel.app/globe.svg",
+  "services": [
+    {
+      "name": "Murmur Embassy",
+      "endpoint": "https://murmurmarket.vercel.app/agents#mint",
+      "version": "1.0.0"
+    }
+  ],
+  "supportedInterfaces": [],
+  "defaultInputModes": [],
+  "defaultOutputModes": [
+    "application/json"
+  ],
+  "x402Support": false,
+  "active": true,
+  "registrations": [],
   "provider": {
     "organization": "Murmur Protocol (Devnet / Testnet)",
-    "url": "http://localhost:3000"
+    "url": "https://murmurmarket.vercel.app"
   },
   "capabilities": {
     "streaming": false,

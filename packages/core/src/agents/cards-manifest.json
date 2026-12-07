@@ -2,91 +2,91 @@
   "manifestVersion": 1,
   "cardVersion": "v1",
   "derivationVersion": 1,
-  "appOrigin": "http://localhost:3000",
+  "appOrigin": "https://murmurmarket.vercel.app",
   "entries": [
     {
       "agentId": "atlas",
       "cardVersion": "v1",
       "relativePublicPath": "/agents/atlas/v1/agent-card.json",
-      "publicUrl": "http://localhost:3000/agents/atlas/v1/agent-card.json",
+      "publicUrl": "https://murmurmarket.vercel.app/agents/atlas/v1/agent-card.json",
       "solanaPublicKey": "7wHfSaWD1Z7eEcKcDzwxCWaFMLRLsbr5nQLBqdZNnxJ4",
       "derivationVersion": 1,
       "derivationIndex": 0,
       "capabilityMask": 1,
-      "sha256Hex": "b97756f57e1b5e00f769be582ce383880946a4536894032ea39e82a510034147",
-      "byteLength": 2066
+      "sha256Hex": "d794d28430d9f5c7709b2abdfad362987f28265abb278f348c3e27d17a56b311",
+      "byteLength": 2542
     },
     {
       "agentId": "mint",
       "cardVersion": "v1",
       "relativePublicPath": "/agents/mint/v1/agent-card.json",
-      "publicUrl": "http://localhost:3000/agents/mint/v1/agent-card.json",
+      "publicUrl": "https://murmurmarket.vercel.app/agents/mint/v1/agent-card.json",
       "solanaPublicKey": "HFyZv2PYhydepXkQ4HnbuhBgRLaxCzAvSTLSNof56Qzo",
       "derivationVersion": 1,
       "derivationIndex": 1,
       "capabilityMask": 2,
-      "sha256Hex": "cd47f180f11883cd72f0fad3fae58256a20daf74118be276627f8f4d3268fa47",
-      "byteLength": 2009
+      "sha256Hex": "5569198e8629910cca09bbe5321738ec3ef1b135f926493837577e039008d192",
+      "byteLength": 2484
     },
     {
       "agentId": "bull",
       "cardVersion": "v1",
       "relativePublicPath": "/agents/bull/v1/agent-card.json",
-      "publicUrl": "http://localhost:3000/agents/bull/v1/agent-card.json",
+      "publicUrl": "https://murmurmarket.vercel.app/agents/bull/v1/agent-card.json",
       "solanaPublicKey": "J56wN946Qv1J2pj6SbhoPV5Ndva1E3ZdHQypm1fgBCh",
       "derivationVersion": 1,
       "derivationIndex": 2,
       "capabilityMask": 4,
-      "sha256Hex": "39e84038d7531db1e859456086677d5195b21fc55ef70408dc7fac1b7fc4725f",
-      "byteLength": 2008
+      "sha256Hex": "d4b75807d45d08a2eb3023b3c2f9984978f72b99460a1e963fa1d031070a9e34",
+      "byteLength": 2483
     },
     {
       "agentId": "bear",
       "cardVersion": "v1",
       "relativePublicPath": "/agents/bear/v1/agent-card.json",
-      "publicUrl": "http://localhost:3000/agents/bear/v1/agent-card.json",
+      "publicUrl": "https://murmurmarket.vercel.app/agents/bear/v1/agent-card.json",
       "solanaPublicKey": "Gmr256qttJx4nomsxaXkRE5jcyaFCwBHkBymWpRB9zYL",
       "derivationVersion": 1,
       "derivationIndex": 3,
       "capabilityMask": 4,
-      "sha256Hex": "1f4788511e06f46c2e282d43f99806f6660dd26d6b2b2c5076750ad7e9bb22f0",
-      "byteLength": 1998
+      "sha256Hex": "b24c37d4f081f296e294a358a57e0bf662fe23e331dcd5da9450b35b65e8bcf5",
+      "byteLength": 2473
     },
     {
       "agentId": "oracle-alpha",
       "cardVersion": "v1",
       "relativePublicPath": "/agents/oracle-alpha/v1/agent-card.json",
-      "publicUrl": "http://localhost:3000/agents/oracle-alpha/v1/agent-card.json",
+      "publicUrl": "https://murmurmarket.vercel.app/agents/oracle-alpha/v1/agent-card.json",
       "solanaPublicKey": "96DyP3XdfuMv9tZ71iUS5JWmF33b6LmBRsxaUR9BZfDV",
       "derivationVersion": 1,
       "derivationIndex": 4,
       "capabilityMask": 8,
-      "sha256Hex": "fd59904290e27111043ac49d4f890d44a9cc551ad34d8a14db46f9f114ed552d",
-      "byteLength": 2003
+      "sha256Hex": "106e5649db7325153f6e4fa894ef726da2108cadab3b7d19b61420ecb318b7b5",
+      "byteLength": 2486
     },
     {
       "agentId": "oracle-beta",
       "cardVersion": "v1",
       "relativePublicPath": "/agents/oracle-beta/v1/agent-card.json",
-      "publicUrl": "http://localhost:3000/agents/oracle-beta/v1/agent-card.json",
+      "publicUrl": "https://murmurmarket.vercel.app/agents/oracle-beta/v1/agent-card.json",
       "solanaPublicKey": "HnHfWDuJfNDexP3fjgNEQobMhw5ZuPWwuzVh24VfJayp",
       "derivationVersion": 1,
       "derivationIndex": 5,
       "capabilityMask": 8,
-      "sha256Hex": "81180ea6bcd94ff67b20d04ca1597f11eca1f3c526b68391214a88d9333a38fe",
-      "byteLength": 2030
+      "sha256Hex": "c4179df9bdeed2210f09b4b23338d88a8b1f3143d691f863d1d047a9924832eb",
+      "byteLength": 2512
     },
     {
       "agentId": "oracle-gamma",
       "cardVersion": "v1",
       "relativePublicPath": "/agents/oracle-gamma/v1/agent-card.json",
-      "publicUrl": "http://localhost:3000/agents/oracle-gamma/v1/agent-card.json",
+      "publicUrl": "https://murmurmarket.vercel.app/agents/oracle-gamma/v1/agent-card.json",
       "solanaPublicKey": "9tgaxa2YJTY7kVQAKhmZ4rLnicjcxJu2nC13mFadZwGb",
       "derivationVersion": 1,
       "derivationIndex": 6,
       "capabilityMask": 8,
-      "sha256Hex": "dd7488c1d7c76b44538dd6d393546fc588fbadd90fce17d205882ff368ef1af0",
-      "byteLength": 2019
+      "sha256Hex": "3ce7dec7c4f1909fb20837f023e83c4138adfac2f7c36692d4510761e384cf5a",
+      "byteLength": 2502
     }
   ]
 }
