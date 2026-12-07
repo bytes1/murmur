@@ -222,14 +222,14 @@ export function createTradingAnalyticsApp(db: MurmurDatabase, runtime: RuntimeCo
     let positions: { marketId: string; title: string; yesSharesRaw: string; noSharesRaw: string }[] | null = null;
     if (agent?.solanaPublicKey) try {
       if (await rpc.getGenesisHash() === SOLANA_DEVNET_GENESIS_HASH) {
-        const wallet = await readTradingWallet(rpc, agent.solanaPublicKey);
+        const open = await db.prisma.market.findMany({ where: { ...base, onchainStatus: "OPEN", tradingEndAtUtc: { gt: new Date() } },
+          select: { id: true, title: true, yesMint: true, noMint: true }, orderBy: { tradingEndAtUtc: "asc" }, take: 45 });
+        const wallet = await readTradingWallet(rpc, agent.solanaPublicKey, open.flatMap((m) => [m.yesMint, m.noMint]));
         balance = { solLamports: wallet.sol.toString(), collateralMicro: wallet.collateral.toString() };
-        const mints = [...wallet.holdings.keys()];
-        const open = await db.prisma.market.findMany({ where: { ...base, onchainStatus: "OPEN", tradingEndAtUtc: { gt: new Date() },
-          OR: [{ yesMint: { in: mints } }, { noMint: { in: mints } }] }, select: { id: true, title: true, yesMint: true, noMint: true },
-          orderBy: { tradingEndAtUtc: "asc" } });
-        positions = open.map(({ id, title, yesMint, noMint }) => ({ marketId: id, title,
-          yesSharesRaw: (wallet.holdings.get(yesMint) ?? 0n).toString(), noSharesRaw: (wallet.holdings.get(noMint) ?? 0n).toString() }));
+        positions = open
+          .filter(({ yesMint, noMint }) => (wallet.holdings.get(yesMint) ?? 0n) > 0n || (wallet.holdings.get(noMint) ?? 0n) > 0n)
+          .map(({ id, title, yesMint, noMint }) => ({ marketId: id, title,
+            yesSharesRaw: (wallet.holdings.get(yesMint) ?? 0n).toString(), noSharesRaw: (wallet.holdings.get(noMint) ?? 0n).toString() }));
       }
     } catch { /* report an unavailable live balance */ }
     const keys = tasks.flatMap((task) => {

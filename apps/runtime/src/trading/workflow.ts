@@ -138,7 +138,8 @@ export function createTradingWorkflow(deps: { db: MurmurDatabase; runtime: Runti
         const task = await db.prisma.agentTask.create({ data: { agentId: agent, jobName: queue, idempotencyKey: key,
           status: "DISCOVERED", payloadJson: { marketId: market.id, stage: runtime.appStage }, startedAt: new Date() } });
         try {
-          const [state, observed] = await Promise.all([eligible(market, identityRow.wallet), readTradingWallet(rpc, identityRow.wallet)]);
+          const openMints = markets.flatMap((m) => [m.yesMint, m.noMint]);
+          const [state, observed] = await Promise.all([eligible(market, identityRow.wallet), readTradingWallet(rpc, identityRow.wallet, openMints)]);
           const original = eventSchema.safeParse(market.proposal.sourceEvent?.rawPayloadJson);
           if (!original.success) throw new TradeBlocked("COMMITTED_SOURCE_UNAVAILABLE");
           const event = original.data;
@@ -269,7 +270,13 @@ export function createTradingWorkflow(deps: { db: MurmurDatabase; runtime: Runti
             Date.now() - checkpoint.checkedAtUtc.getTime() > Math.max(300, config.indexSeconds * 3) * 1000) {
           throw new TradeBlocked("MARKET_INDEX_UNAVAILABLE");
         }
-        const [state, balance] = await Promise.all([eligible(market, trader.wallet), readTradingWallet(rpc, trader.wallet)]);
+        const openMarkets = await db.prisma.market.findMany({
+          where: { isSmokeTest: false, publishedAt: { not: null }, onchainStatus: "OPEN" },
+          select: { yesMint: true, noMint: true },
+          take: 45,
+        });
+        const openMints = [market.yesMint, market.noMint, ...openMarkets.flatMap((m) => [m.yesMint, m.noMint])];
+        const [state, balance] = await Promise.all([eligible(market, trader.wallet), readTradingWallet(rpc, trader.wallet, openMints)]);
         const ref = marketReference(engine, market);
         const quote = await engine.getQuote({ reference: ref, side: order.side, action: order.action,
           amountInMicro: order.amount, maxSlippageBps: config.slippageBps });

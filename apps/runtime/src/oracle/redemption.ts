@@ -1,6 +1,7 @@
 import type { MurmurDatabase, Prisma } from "@murmur/database";
 import {
   buildPredictClaimWinningsInstructions,
+  PREDICT_DEVNET_CONFIG,
   PublicKey,
   SOLANA_DEVNET_GENESIS_HASH,
   type HttpSolanaRpcClient,
@@ -139,9 +140,10 @@ export function createAgentRedemptionService(deps: {
     }
 
     const walletAddress = signer.publicKey.toBase58();
-    const before = await readTradingWallet(rpc, walletAddress);
     const winningMint =
       oracle.finalOutcome === "YES" ? market.yesMint : market.noMint;
+    const targetMints = [winningMint, PREDICT_DEVNET_CONFIG.collateralMint];
+    const before = await readTradingWallet(rpc, walletAddress, targetMints);
     const winningShares = before.holdings.get(winningMint) ?? 0n;
 
     if (winningShares <= 0n) {
@@ -204,7 +206,7 @@ export function createAgentRedemptionService(deps: {
       };
     }
 
-    const after = await readTradingWallet(rpc, walletAddress);
+    const after = await readTradingWallet(rpc, walletAddress, targetMints);
     const received =
       after.collateral > before.collateral
         ? after.collateral - before.collateral
