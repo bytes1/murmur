@@ -33,7 +33,7 @@ export function TransactionStatus() {
   </div>;
 }
 
-function TradeTicket({ selection, close }: { selection: TradeSelection; close: () => void }) {
+function TradeTicket({ selection, close, showClose = true }: { selection: TradeSelection; close: () => void; showClose?: boolean }) {
   const [side, setSide] = useState<OutcomeSide>(selection.side);
   const [action, setAction] = useState<TradeAction>(selection.action ?? "BUY");
   const [amount, setAmount] = useState("");
@@ -96,7 +96,7 @@ function TradeTicket({ selection, close }: { selection: TradeSelection; close: (
         <h2 className="text-sm font-semibold">Trade</h2>
         <Link href={`/market/${selection.id}`} className="mt-0.5 line-clamp-2 text-xs text-muted-foreground hover:text-foreground">{selection.title}</Link>
       </div>
-      <Button variant="ghost" size="icon-xs" aria-label="Close trade panel" onClick={close}><X /></Button>
+      {showClose && <Button variant="ghost" size="icon-xs" aria-label="Close trade panel" onClick={close}><X /></Button>}
     </div>
     <form className="space-y-3 p-3.5" onSubmit={(event) => {
       event.preventDefault();
@@ -160,7 +160,15 @@ function TradeTicket({ selection, close }: { selection: TradeSelection; close: (
   </section>;
 }
 
-export function TradeDock({ selection, onClose }: { selection: TradeSelection | null; onClose: () => void }) {
+export function TradeDock({
+  selection,
+  defaultSelection = null,
+  onClose,
+}: {
+  selection: TradeSelection | null;
+  defaultSelection?: TradeSelection | null;
+  onClose: () => void;
+}) {
   const desktop = useSyncExternalStore(subscribeDesktop, getDesktop, () => true);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -168,12 +176,15 @@ export function TradeDock({ selection, onClose }: { selection: TradeSelection | 
     if (selection && element && !element.open) element.showModal();
     return () => { if (element?.open) element.close(); };
   }, [selection, desktop]);
-  if (desktop) return <aside className="hidden min-w-0 lg:sticky lg:top-[4.25rem] lg:block lg:self-start" aria-label="Trade ticket">
-    {selection ? <TradeTicket key={`${selection.id}-${selection.side}-${selection.action}`} selection={selection} close={onClose} />
-      : <div className="rounded-md border bg-trading-surface p-3.5"><h2 className="text-sm font-semibold">Trade</h2><p className="mt-1 text-xs text-muted-foreground">Select a YES or NO outcome to get a quote.</p></div>}
-  </aside>;
+  if (desktop) {
+    const active = selection ?? defaultSelection;
+    return <aside className="hidden min-w-0 lg:sticky lg:top-[4.25rem] lg:block lg:self-start" aria-label="Trade ticket">
+      {active ? <TradeTicket key={`${active.id}-${active.side}-${active.action ?? "BUY"}`} selection={active} close={onClose} showClose={Boolean(selection && !defaultSelection)} />
+        : <div className="rounded-md border bg-trading-surface p-3.5"><h2 className="text-sm font-semibold">Trade</h2><p className="mt-1 text-xs text-muted-foreground">Select a YES or NO outcome to get a quote.</p></div>}
+    </aside>;
+  }
   return selection && <dialog ref={dialog} aria-label="Trade ticket" onCancel={onClose}
     className="fixed inset-x-0 bottom-0 top-auto m-0 w-full max-w-none max-h-[86dvh] overflow-auto bg-transparent p-2 text-foreground backdrop:bg-black/65">
-    <TradeTicket key={`${selection.id}-${selection.side}-${selection.action}`} selection={selection} close={onClose} />
+    <TradeTicket key={`${selection.id}-${selection.side}-${selection.action ?? "BUY"}`} selection={selection} close={onClose} />
   </dialog>;
 }

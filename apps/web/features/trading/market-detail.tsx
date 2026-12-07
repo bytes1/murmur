@@ -116,7 +116,11 @@ export function MarketDetail({ id, initialTrade }: { id: string; initialTrade?: 
           </section>
         </>}
       </div>
-      <TradeDock selection={effective} onClose={() => { setSelection(null); setDismissed(true); }} />
+      <TradeDock
+        selection={effective}
+        defaultSelection={market && !closed ? { id: market.id, title: market.title, side: "YES", action: "BUY" } : null}
+        onClose={() => { setSelection(null); setDismissed(true); }}
+      />
     </div>
   </TradingLayout>;
 }
