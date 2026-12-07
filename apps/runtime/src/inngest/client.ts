@@ -3,6 +3,7 @@ import type { AppStage } from "@murmur/core";
 
 export const SIX_HOUR_MARKET_CRON = "TZ=UTC 0 0,6,12,18 * * *" as const;
 export const ORACLE_SWEEP_CRON = "TZ=UTC 0 */2 * * *" as const;
+export const TRUST_REFRESH_CRON = "TZ=UTC */10 * * * *" as const;
 export const DEFAULT_SLOT_EXPIRY_MINUTES = 45;
 
 export const INNGEST_JOB_NAMES = Object.freeze({
@@ -39,6 +40,12 @@ export type TradingCycleRequestedData = {
   readonly agentIds?: readonly ("bull" | "bear")[];
 };
 
+export type TrustRefreshRequestedData = {
+  readonly stage?: AppStage;
+  readonly agentIds?: readonly string[];
+  readonly writeAttestations?: boolean;
+};
+
 export const marketCycleRequestedEvent = eventType("murmur/market.cycle.requested", {
   schema: staticSchema<MarketCycleEventData>(),
 });
@@ -57,6 +64,10 @@ export const oracleSweepRequestedEvent = eventType("murmur/oracle.sweep.requeste
 
 export const tradingCycleRequestedEvent = eventType("murmur/trading.cycle.requested", {
   schema: staticSchema<TradingCycleRequestedData>(),
+});
+
+export const trustRefreshRequestedEvent = eventType("murmur/trust.refresh.requested", {
+  schema: staticSchema<TrustRefreshRequestedData>(),
 });
 
 export const murmurInngest = new Inngest({

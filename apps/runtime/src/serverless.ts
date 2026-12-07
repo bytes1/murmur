@@ -20,6 +20,7 @@ import {
   oracleMarketScheduledEvent,
   oracleSweepRequestedEvent,
   tradingCycleRequestedEvent,
+  trustRefreshRequestedEvent,
 } from "./inngest/client";
 import { resolveMurmurRepoRoot } from "./inngest/context";
 import {
@@ -53,6 +54,11 @@ const triggerSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("trading_cycle"),
     agentIds: z.array(z.enum(["bull", "bear"])).min(1).max(2).optional(),
+  }).strict(),
+  z.object({
+    kind: z.literal("trust_refresh"),
+    agentIds: z.array(z.string().min(1).max(40)).min(1).max(7).optional(),
+    writeAttestations: z.boolean().optional(),
   }).strict(),
 ]);
 
@@ -217,6 +223,16 @@ async function buildServerlessRuntimeApp(): Promise<Hono> {
       );
       return c.json({ queued: true, kind: body.kind, ids: sent.ids }, 202);
     }
+    if (body.kind === "trust_refresh") {
+      const sent = await murmurInngest.send(
+        trustRefreshRequestedEvent.create({
+          stage: config.appStage,
+          agentIds: body.agentIds,
+          writeAttestations: body.writeAttestations,
+        }),
+      );
+      return c.json({ queued: true, kind: body.kind, ids: sent.ids }, 202);
+    }
     const sent = await murmurInngest.send(
       tradingCycleRequestedEvent.create({
         stage: config.appStage,
@@ -284,6 +300,7 @@ async function buildServerlessRuntimeApp(): Promise<Hono> {
             "murmur-oracle-market-lifecycle",
             "murmur-oracle-reconcile-sweep",
             "murmur-trading-analysis-cycle",
+            "murmur-trust-refresh",
           ],
           lastError: null,
         };

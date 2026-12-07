@@ -563,6 +563,17 @@ export async function executeMarketCycle(params: {
   if (!progress.reserved && !progress.marketId) {
     progress = await params.step.run("authorize-and-reserve", async () =>
       runWithCtx({ operatorAuthorized }, async (ctx) => {
+        if (
+          typeof ctx.keeper?.getVerificationStatus === "function" &&
+          typeof ctx.keeper?.refresh === "function"
+        ) {
+          for (const roleAgent of ["atlas", "mint", "oracle-alpha", "oracle-beta", "oracle-gamma"] as const) {
+            const current = await ctx.keeper.getVerificationStatus(roleAgent);
+            if (!current.dimensions.executionEligible) {
+              await ctx.keeper.refresh(roleAgent, ctx.keeper.config.writesEnabled);
+            }
+          }
+        }
         await ctx.finance.authorize(claimed.stage);
         await ctx.finance.reserve(progress.proposalId!, claimed.stage);
         const nextProgress: SlotProgress = { ...progress, reserved: true };

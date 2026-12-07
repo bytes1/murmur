@@ -212,8 +212,8 @@ function makeStepTools(opts: {
 }
 
 describe("Inngest durable workflows on Vercel + Neon", () => {
-  it("registers all four Inngest functions and computes exact 6-hour UTC slots & expiry", () => {
-    expect(murmurInngestFunctions).toHaveLength(4);
+  it("registers all five Inngest functions and computes exact 6-hour UTC slots & expiry", () => {
+    expect(murmurInngestFunctions).toHaveLength(5);
     expect(SIX_HOUR_MARKET_CRON).toBe("TZ=UTC 0 0,6,12,18 * * *");
 
     expect(computeSixHourSlot(new Date("2026-12-07T00:15:00.000Z"))).toBe("2026-12-07T00:00:00.000Z");

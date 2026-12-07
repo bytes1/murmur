@@ -116,7 +116,7 @@ export function parseTrustConfig(env: Record<string, string | undefined>) {
   const maxAge = seconds(
     env,
     "AGENT_VERIFICATION_MAX_AGE_SECONDS",
-    300,
+    900,
     60,
     900,
   );
