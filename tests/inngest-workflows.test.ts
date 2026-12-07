@@ -1,0 +1,544 @@
+import { describe, expect, it, vi } from "vitest";
+import { hashCanonicalJson } from "@murmur/core";
+import { parseWorkflowConfig } from "../apps/runtime/src/workflows/config";
+import { questionTemplates } from "../apps/runtime/src/workflows/proposals";
+import {
+  buildSlotIdempotencyKey,
+  computeSixHourSlot,
+  executeMarketCycle,
+  executeOracleLifecycle,
+  isSlotExpired,
+  murmurInngestFunctions,
+  oracleAppealReviewedEvent,
+  SIX_HOUR_MARKET_CRON,
+  type InngestRuntimeContext,
+  type MarketCycleStepTools,
+  type OracleLifecycleStepTools,
+  type OracleSnapshot,
+} from "../apps/runtime/src/inngest";
+
+async function makeValidCandidateEvent(nowMs: number) {
+  const observationMs = Math.ceil((nowMs + 450_000) / 900_000) * 900_000;
+  const tradingEndMs = observationMs - 60_000;
+  const observation = new Date(observationMs).toISOString();
+  const tradingEnd = new Date(tradingEndMs).toISOString();
+  const refTime = new Date(nowMs - 60_000).toISOString();
+  const histTime = new Date(nowMs - 5 * 60_000).toISOString();
+  const event = {
+    eventId: `crypto:BTC/USD:${observationMs / 1000}`,
+    providerId: "coinbase-exchange" as const,
+    category: "crypto" as const,
+    title: "BTC/USD 5m close test event",
+    sourceIdentifier: "BTC-USD",
+    subject: "BTC/USD",
+    observationTimestampUtc: observation,
+    tradingEndAtUtc: tradingEnd,
+    observationSelection: "EXACT_CANDLE_CLOSE" as const,
+    maxObservationDelaySeconds: 0,
+    referenceKind: "observed" as const,
+    reference: {
+      sourceUrl: "https://api.exchange.coinbase.com/products/BTC-USD/candles",
+      value: "46510.25",
+      unit: "USD" as const,
+      observedAtUtc: refTime,
+      rawBytesSha256: "1".repeat(64),
+    },
+    historicalCheck: {
+      sourceUrl: "https://api.exchange.coinbase.com/products/BTC-USD/candles",
+      value: "46400.00",
+      unit: "USD" as const,
+      observedAtUtc: histTime,
+      rawBytesSha256: "2".repeat(64),
+    },
+  };
+  const hash = (await hashCanonicalJson(event)).sha256;
+  return { event, hash, observationMs, tradingEndMs };
+}
+
+function createFakeStore() {
+  const tasks = new Map<string, Record<string, unknown>>();
+  const sourceEvents = new Map<string, Record<string, unknown>>();
+  const proposals = new Map<string, Record<string, unknown>>();
+  const activities = new Map<string, Record<string, unknown>>();
+  const decisions: Record<string, unknown>[] = [];
+  let idCounter = 1;
+
+  const prisma = {
+    $transaction: async <T>(fn: (tx: typeof prisma) => Promise<T>) => fn(prisma),
+    agentTask: {
+      upsert: async ({
+        where,
+        create,
+      }: {
+        where: { idempotencyKey: string };
+        update: Record<string, unknown>;
+        create: Record<string, unknown>;
+      }) => {
+        for (const existing of tasks.values()) {
+          if (existing.idempotencyKey === where.idempotencyKey) return { ...existing };
+        }
+        const id = `task_${idCounter++}`;
+        const created = {
+          id,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          completedAt: null,
+          lastError: null,
+          ...create,
+        };
+        tasks.set(id, created);
+        return { ...created };
+      },
+      update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        const existing = tasks.get(where.id);
+        if (!existing) throw new Error(`Missing task ${where.id}`);
+        const updated = { ...existing, ...data, updatedAt: new Date() };
+        tasks.set(where.id, updated);
+        return { ...updated };
+      },
+    },
+    sourceEvent: {
+      findUnique: async ({
+        where,
+      }: {
+        where: { id?: string; providerId_externalEventId?: { providerId: string; externalEventId: string } };
+      }) => {
+        if (where.id) return sourceEvents.get(where.id) ?? null;
+        if (where.providerId_externalEventId) {
+          for (const ev of sourceEvents.values()) {
+            if (
+              ev.providerId === where.providerId_externalEventId.providerId &&
+              ev.externalEventId === where.providerId_externalEventId.externalEventId
+            ) {
+              return ev;
+            }
+          }
+        }
+        return null;
+      },
+      findUniqueOrThrow: async ({ where }: { where: { id: string } }) => {
+        const found = sourceEvents.get(where.id);
+        if (!found) throw new Error(`Missing sourceEvent ${where.id}`);
+        return found;
+      },
+      upsert: async ({ where, create }: { where: { id: string }; create: Record<string, unknown> }) => {
+        const existing = sourceEvents.get(where.id);
+        if (existing) return existing;
+        sourceEvents.set(where.id, create);
+        return create;
+      },
+    },
+    marketProposal: {
+      findFirst: async ({ where }: { where: { sourceEventId?: string; OR?: Array<{ sourceEventId?: string; canonicalKey?: string }> } }) => {
+        for (const p of proposals.values()) {
+          if (where.sourceEventId && p.sourceEventId === where.sourceEventId) return p;
+          if (where.OR?.some((c) => (c.sourceEventId && p.sourceEventId === c.sourceEventId) || (c.canonicalKey && p.canonicalKey === c.canonicalKey))) {
+            return p;
+          }
+        }
+        return null;
+      },
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        const id = `prop_${idCounter++}`;
+        const row = { id, ...data };
+        proposals.set(id, row);
+        return row;
+      },
+    },
+    agentDecision: {
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        decisions.push(data);
+        return data;
+      },
+    },
+    activityEvent: {
+      upsert: async ({ where, create }: { where: { eventId: string }; create: Record<string, unknown> }) => {
+        if (!activities.has(where.eventId)) activities.set(where.eventId, create);
+        return activities.get(where.eventId);
+      },
+    },
+  };
+
+  return {
+    db: { prisma, disconnect: async () => undefined } as unknown as InngestRuntimeContext["db"],
+    tasks,
+    sourceEvents,
+    proposals,
+    activities,
+    decisions,
+  };
+}
+
+function makeStepTools(opts: {
+  readonly failAfterStep?: string;
+} = {}) {
+  const ranSteps: string[] = [];
+  const sentEvents: Array<{ id: string; payload: unknown }> = [];
+  const sleeps: Array<{ id: string; until: string }> = [];
+  const waitedEvents: Array<{ id: string; event: unknown; timeout: string; match?: string }> = [];
+
+  const marketStep: MarketCycleStepTools = {
+    async run<T>(id: string, fn: () => Promise<T> | T): Promise<T> {
+      ranSteps.push(id);
+      const value = await fn();
+      if (opts.failAfterStep === id) {
+        throw new Error(`SIMULATED_CRASH_AFTER_${id}`);
+      }
+      return value;
+    },
+    async sendEvent(id: string, payload: unknown) {
+      sentEvents.push({ id, payload });
+      return { ids: ["evt_1"] };
+    },
+  };
+
+  const oracleStep: OracleLifecycleStepTools = {
+    ...marketStep,
+    async sleepUntil(id: string, time: Date | string) {
+      sleeps.push({ id, until: typeof time === "string" ? time : time.toISOString() });
+    },
+    async waitForEvent(id, waitOpts) {
+      waitedEvents.push({
+        id,
+        event: waitOpts.event,
+        match: waitOpts.match,
+        timeout: waitOpts.timeout instanceof Date ? waitOpts.timeout.toISOString() : String(waitOpts.timeout),
+      });
+      return null;
+    },
+  };
+
+  return { marketStep, oracleStep, ranSteps, sentEvents, sleeps, waitedEvents };
+}
+
+describe("Inngest durable workflows on Vercel + Neon", () => {
+  it("registers all four Inngest functions and computes exact 6-hour UTC slots & expiry", () => {
+    expect(murmurInngestFunctions).toHaveLength(4);
+    expect(SIX_HOUR_MARKET_CRON).toBe("TZ=UTC 0 0,6,12,18 * * *");
+
+    expect(computeSixHourSlot(new Date("2026-12-07T00:15:00.000Z"))).toBe("2026-12-07T00:00:00.000Z");
+    expect(computeSixHourSlot(new Date("2026-12-07T06:42:10.000Z"))).toBe("2026-12-07T06:00:00.000Z");
+    expect(computeSixHourSlot(new Date("2026-12-07T12:00:00.000Z"))).toBe("2026-12-07T12:00:00.000Z");
+    expect(computeSixHourSlot(new Date("2026-12-07T23:59:59.000Z"))).toBe("2026-12-07T18:00:00.000Z");
+
+    expect(isSlotExpired("2026-12-07T12:00:00.000Z", new Date("2026-12-07T12:20:00.000Z"))).toBe(false);
+    expect(isSlotExpired("2026-12-07T12:00:00.000Z", new Date("2026-12-07T13:05:00.000Z"))).toBe(true);
+    expect(buildSlotIdempotencyKey("qa", "2026-12-07T12:00:00.000Z")).toBe(
+      "inngest:market-cycle:qa:2026-12-07T12:00:00.000Z",
+    );
+  });
+
+  it("skips expired slots and stops after Sentinel approval in read-only QA discovery mode", async () => {
+    const store = createFakeStore();
+    const nowDate = new Date("2026-12-07T12:05:00.000Z");
+    const { event } = await makeValidCandidateEvent(nowDate.getTime());
+
+    const discoverCrypto = vi.fn(async () => [event]);
+    const finance = {
+      authorize: vi.fn(),
+      reserve: vi.fn(),
+      create: vi.fn(),
+      fund: vi.fn(),
+      publish: vi.fn(),
+      reconcile: vi.fn(async () => "clear" as const),
+      releaseUnspent: vi.fn(),
+    };
+    const model = {
+      id: "google/gemini-test",
+      research: vi.fn(async () => ({
+        suitable: true,
+        confidenceBps: 7500,
+        summary: "Verified Coinbase 5m BTC-USD close.",
+        uncertainties: ["Intraday volatility"],
+      })),
+      propose: vi.fn(async () => ({
+        question: questionTemplates(event).GT,
+        comparison: "GT" as const,
+        initialProbabilityBps: 5300,
+        liquidityMicro: "50000000",
+        preferredMechanism: "AMM" as const,
+        mechanismReason: "Binary pm-AMM is supported.",
+        confidenceBps: 7500,
+      })),
+    };
+
+    const withContext: typeof import("../apps/runtime/src/inngest").withInngestContext = async (_opts, fn) =>
+      fn({
+        env: {},
+        repoRoot: ".",
+        runtime: { appStage: "qa", autonomousExecutionEnabled: false } as never,
+        workflowConfig: parseWorkflowConfig({ ENABLE_EVENT_DISCOVERY: "true" }),
+        oracleConfig: {} as never,
+        tradingConfig: {} as never,
+        db: store.db,
+        rpc: {} as never,
+        boot: { mode: "verified_ready" } as never,
+        keeper: {} as never,
+        finance,
+        model,
+        providers: { pyth: null, exchange: { id: "coinbase-exchange", discoverEvents: discoverCrypto }, weather: null } as never,
+        oracleService: {} as never,
+        qaOperatorExecutionAllowed: false,
+        releaseGates: {
+          identityVerified: false,
+          authorityFrozen: false,
+          fundedTradingVerified: false,
+          oraclePathsVerified: false,
+          escrowVerified: false,
+          redemptionVerified: false,
+          operatorApproved: false,
+        },
+      });
+
+    // 1. Expired slot is skipped with ZERO provider/model/Solana calls
+    const expiredTools = makeStepTools();
+    const expiredResult = await executeMarketCycle({
+      eventData: { stage: "qa", slotIso: "2026-12-07T06:00:00.000Z", triggerSource: "cron" },
+      step: expiredTools.marketStep,
+      withContext,
+      now: () => nowDate,
+    });
+    expect(expiredResult.status).toBe("EXPIRED_SKIPPED");
+    expect(discoverCrypto).not.toHaveBeenCalled();
+    expect(finance.create).not.toHaveBeenCalled();
+
+    // 2. Active slot with financial execution disabled runs Echo -> Sage -> Atlas -> Sentinel and stops at PROPOSAL_READY
+    const qaTools = makeStepTools();
+    const qaResult = await executeMarketCycle({
+      eventData: { stage: "qa", slotIso: "2026-12-07T12:00:00.000Z", triggerSource: "cron" },
+      step: qaTools.marketStep,
+      withContext,
+      now: () => nowDate,
+    });
+    expect(qaResult.status).toBe("PROPOSAL_READY");
+    expect(qaResult.reason).toBe("FINANCIAL_EXECUTION_DISABLED");
+    expect(qaResult.proposalId).toBeTruthy();
+    expect(store.proposals.size).toBe(1);
+    expect(finance.authorize).not.toHaveBeenCalled();
+    expect(finance.create).not.toHaveBeenCalled();
+    expect(qaTools.sentEvents).toHaveLength(0);
+
+    // 3. Duplicate trigger on the exact same slot does not create a second proposal
+    const dupTools = makeStepTools();
+    const dupResult = await executeMarketCycle({
+      eventData: { stage: "qa", slotIso: "2026-12-07T12:00:00.000Z", triggerSource: "cron" },
+      step: dupTools.marketStep,
+      withContext,
+      now: () => nowDate,
+    });
+    expect(dupResult.duplicate).toBe(true);
+    expect(dupResult.status).toBe("PROPOSAL_READY");
+    expect(dupResult.proposalId).toBe(qaResult.proposalId);
+    expect(store.proposals.size).toBe(1);
+  });
+
+  it("recovers safely from interruptions after creation and after funding, publishes once, and schedules oracle", async () => {
+    const store = createFakeStore();
+    const nowDate = new Date("2026-12-07T18:05:00.000Z");
+    const { event } = await makeValidCandidateEvent(nowDate.getTime());
+
+    let reconcileResponse: "clear" | "unknown" | "failed" = "clear";
+    const finance = {
+      authorize: vi.fn(async () => undefined),
+      reserve: vi.fn(async () => undefined),
+      create: vi.fn(async () => "mkt_devnet_01"),
+      fund: vi.fn(async () => undefined),
+      publish: vi.fn(async () => undefined),
+      reconcile: vi.fn(async () => reconcileResponse),
+      releaseUnspent: vi.fn(async () => undefined),
+    };
+    const model = {
+      id: "google/gemini-test",
+      research: vi.fn(async () => ({
+        suitable: true,
+        confidenceBps: 7800,
+        summary: "BTC-USD event suitable for governed market.",
+        uncertainties: ["Market volatility"],
+      })),
+      propose: vi.fn(async () => ({
+        question: questionTemplates(event).GT,
+        comparison: "GT" as const,
+        initialProbabilityBps: 5000,
+        liquidityMicro: "50000000",
+        preferredMechanism: "AMM" as const,
+        mechanismReason: "Binary pm-AMM.",
+        confidenceBps: 7800,
+      })),
+    };
+
+    const withContext: typeof import("../apps/runtime/src/inngest").withInngestContext = async (_opts, fn) =>
+      fn({
+        env: {},
+        repoRoot: ".",
+        runtime: { appStage: "qa", autonomousExecutionEnabled: false } as never,
+        workflowConfig: parseWorkflowConfig({ ENABLE_EVENT_DISCOVERY: "true" }),
+        oracleConfig: {} as never,
+        tradingConfig: {} as never,
+        db: store.db,
+        rpc: {} as never,
+        boot: { mode: "verified_ready" } as never,
+        keeper: {} as never,
+        finance,
+        model,
+        providers: { pyth: null, exchange: { id: "coinbase-exchange", discoverEvents: vi.fn(async () => [event]) }, weather: null } as never,
+        oracleService: {} as never,
+        qaOperatorExecutionAllowed: true,
+        releaseGates: {
+          identityVerified: false,
+          authorityFrozen: false,
+          fundedTradingVerified: false,
+          oraclePathsVerified: false,
+          escrowVerified: false,
+          redemptionVerified: false,
+          operatorApproved: false,
+        },
+      });
+
+    const slotEvent = {
+      stage: "qa" as const,
+      slotIso: "2026-12-07T18:00:00.000Z",
+      operatorAuthorized: true,
+      triggerSource: "operator" as const,
+    };
+
+    // Attempt 1: Interrupt immediately AFTER create-market finishes
+    const run1 = makeStepTools({ failAfterStep: "create-market" });
+    await expect(
+      executeMarketCycle({ eventData: slotEvent, step: run1.marketStep, withContext, now: () => nowDate }),
+    ).rejects.toThrowError("SIMULATED_CRASH_AFTER_create-market");
+    expect(finance.create).toHaveBeenCalledTimes(1);
+    expect(finance.fund).toHaveBeenCalledTimes(0);
+
+    // Attempt 2: Unknown reconciliation state blocks duplicate funding cleanly
+    reconcileResponse = "unknown";
+    const run2Unknown = makeStepTools();
+    await expect(
+      executeMarketCycle({ eventData: slotEvent, step: run2Unknown.marketStep, withContext, now: () => nowDate }),
+    ).rejects.toThrowError("FUND_RECONCILIATION_PENDING");
+    expect(finance.create).toHaveBeenCalledTimes(1);
+    expect(finance.fund).toHaveBeenCalledTimes(0);
+
+    // Attempt 3: Reconcile clears -> fund runs -> crash immediately AFTER fund-market
+    reconcileResponse = "clear";
+    const run3 = makeStepTools({ failAfterStep: "fund-market" });
+    await expect(
+      executeMarketCycle({ eventData: slotEvent, step: run3.marketStep, withContext, now: () => nowDate }),
+    ).rejects.toThrowError("SIMULATED_CRASH_AFTER_fund-market");
+    expect(finance.create).toHaveBeenCalledTimes(1);
+    expect(finance.fund).toHaveBeenCalledTimes(1);
+    expect(finance.publish).toHaveBeenCalledTimes(0);
+
+    // Attempt 4: Final retry skips create & fund, publishes ONCE, and schedules per-market oracle workflow!
+    const run4 = makeStepTools();
+    const finalResult = await executeMarketCycle({
+      eventData: slotEvent,
+      step: run4.marketStep,
+      withContext,
+      now: () => nowDate,
+    });
+    expect(finalResult.status).toBe("PUBLISHED");
+    expect(finalResult.marketId).toBe("mkt_devnet_01");
+    expect(finalResult.oracleScheduled).toBe(true);
+    expect(finance.create).toHaveBeenCalledTimes(1);
+    expect(finance.fund).toHaveBeenCalledTimes(1);
+    expect(finance.publish).toHaveBeenCalledTimes(1);
+    expect(run4.sentEvents).toHaveLength(1);
+    expect(run4.sentEvents[0]?.id).toBe("schedule-market-oracle");
+    expect((run4.sentEvents[0]?.payload as { name: string; data: { marketId: string } }).name).toBe(
+      "murmur/oracle.market.scheduled",
+    );
+
+    // Attempt 5: Duplicate trigger for the same slot returns PUBLISHED with zero extra writes
+    const run5 = makeStepTools();
+    const dup = await executeMarketCycle({
+      eventData: slotEvent,
+      step: run5.marketStep,
+      withContext,
+      now: () => nowDate,
+    });
+    expect(dup.duplicate).toBe(true);
+    expect(dup.marketId).toBe("mkt_devnet_01");
+    expect(finance.create).toHaveBeenCalledTimes(1);
+    expect(finance.fund).toHaveBeenCalledTimes(1);
+    expect(finance.publish).toHaveBeenCalledTimes(1);
+  });
+
+  it("sleeps until exact observation & challenge deadlines for unchallenged markets and handles disputed & no-quorum branches", async () => {
+    const startMs = Date.parse("2026-12-07T18:05:00.000Z");
+    const obsIso = "2026-12-07T18:15:00.000Z"; // 10 minutes after creation (independent of 6h cron!)
+    const voteDeadlineIso = "2026-12-07T18:25:00.000Z";
+    const challengeDeadlineIso = "2026-12-07T18:20:00.000Z";
+    const appealDeadlineIso = "2026-12-07T18:30:00.000Z";
+
+    // --- Path A: Unchallenged quorum -> settle -> Bull/Bear redemption ---
+    const unchallengedSnapshots: OracleSnapshot[] = [
+      { exists: true, marketId: "mkt_1", stage: "qa", onchainStatus: "OPEN", settlement: "PENDING", observationAtIso: obsIso, initialVoteDeadlineIso: voteDeadlineIso, challengeDeadlineIso: null, appealDeadlineIso: null, bondClaimPending: false },
+      { exists: true, marketId: "mkt_1", stage: "qa", onchainStatus: "PROPOSED", settlement: "PENDING", observationAtIso: obsIso, initialVoteDeadlineIso: voteDeadlineIso, challengeDeadlineIso, appealDeadlineIso: null, bondClaimPending: false },
+      { exists: true, marketId: "mkt_1", stage: "qa", onchainStatus: "PROPOSED", settlement: "PENDING", observationAtIso: obsIso, initialVoteDeadlineIso: voteDeadlineIso, challengeDeadlineIso, appealDeadlineIso: null, bondClaimPending: false },
+      { exists: true, marketId: "mkt_1", stage: "qa", onchainStatus: "SETTLED", settlement: "VERIFIED", observationAtIso: obsIso, initialVoteDeadlineIso: voteDeadlineIso, challengeDeadlineIso, appealDeadlineIso: null, bondClaimPending: false },
+    ];
+    let idxA = 0;
+    const evaluateAndVote = vi.fn(async () => ({ status: "CONFIRMED" }));
+    const auditMarket = vi.fn(async () => ({ ok: true }));
+    const processMarket = vi.fn(async () => ({ action: "SETTLED" }));
+    const redeemAgentForMarket = vi.fn(async () => ({ redeemed: true }));
+
+    const withOracleCtx: typeof import("../apps/runtime/src/inngest").withInngestContext = async (_opts, fn) =>
+      fn({
+        oracleConfig: { keeperFeePayer: null },
+        oracleService: {
+          council: { evaluateAndVote },
+          vigil: { auditMarket },
+          settlementKeeper: { processMarket },
+          redemption: { redeemAgentForMarket },
+        },
+      } as unknown as InngestRuntimeContext);
+
+    const toolsA = makeStepTools();
+    const resA = await executeOracleLifecycle({
+      eventData: { marketId: "mkt_1", stage: "qa", observationAtUtc: obsIso },
+      step: toolsA.oracleStep,
+      withContext: withOracleCtx,
+      readSnapshot: async () => unchallengedSnapshots[idxA++]!,
+      now: () => new Date(startMs),
+    });
+
+    expect(resA.finalStatus).toBe("SETTLED");
+    expect(resA.votesAttempted).toBe(3);
+    expect(resA.redemptionsAttempted).toBe(2);
+    expect(toolsA.sleeps).toEqual([
+      { id: "wait-for-observation", until: "2026-12-07T18:15:03.000Z" },
+      { id: "wait-challenge-deadline", until: "2026-12-07T18:20:03.000Z" },
+    ]);
+    expect(evaluateAndVote).toHaveBeenCalledTimes(3);
+    expect(processMarket).toHaveBeenCalledTimes(1);
+    expect(redeemAgentForMarket).toHaveBeenCalledTimes(2);
+
+    // --- Path B: Challenged during challenge window -> waits for appeal review event or deadline -> post-settlement bond claim ---
+    const disputedSnapshots: OracleSnapshot[] = [
+      { exists: true, marketId: "mkt_2", stage: "qa", onchainStatus: "PROPOSED", settlement: "PENDING", observationAtIso: obsIso, initialVoteDeadlineIso: voteDeadlineIso, challengeDeadlineIso, appealDeadlineIso: null, bondClaimPending: false },
+      { exists: true, marketId: "mkt_2", stage: "qa", onchainStatus: "DISPUTED", settlement: "PENDING", observationAtIso: obsIso, initialVoteDeadlineIso: voteDeadlineIso, challengeDeadlineIso, appealDeadlineIso, bondClaimPending: true },
+      { exists: true, marketId: "mkt_2", stage: "qa", onchainStatus: "SETTLED", settlement: "VERIFIED", observationAtIso: obsIso, initialVoteDeadlineIso: voteDeadlineIso, challengeDeadlineIso, appealDeadlineIso, bondClaimPending: true },
+    ];
+    let idxB = 0;
+    processMarket.mockClear();
+    const toolsB = makeStepTools();
+    const resB = await executeOracleLifecycle({
+      eventData: { marketId: "mkt_2", stage: "qa" },
+      step: toolsB.oracleStep,
+      withContext: withOracleCtx,
+      readSnapshot: async () => disputedSnapshots[idxB++]!,
+      now: () => new Date(startMs),
+    });
+    expect(resB.finalStatus).toBe("SETTLED");
+    expect(toolsB.waitedEvents).toHaveLength(1);
+    expect(toolsB.waitedEvents[0]).toMatchObject({
+      id: "wait-appeal-review",
+      event: oracleAppealReviewedEvent,
+      match: "data.marketId",
+      timeout: "2026-12-07T18:30:03.000Z",
+    });
+    // Called once to settle/process dispute, plus once for post-settlement bond claim!
+    expect(processMarket).toHaveBeenCalledTimes(2);
+  });
+});

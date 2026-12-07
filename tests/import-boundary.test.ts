@@ -109,9 +109,13 @@ describe("Browser/server import boundary & workspace hygiene (section 2.1)", () 
         pattern: /from\s+["']@x402\/(?:concordium|core)/,
       },
       {
+        label: "inngest import in browser code",
+        pattern: /from\s+["']inngest(?:\/[^"']*)?["']/,
+      },
+      {
         label: "Server-only secret env reference",
         pattern:
-          /\b(?:ORBITFLARE_RPC_URL|AGENT_MASTER_SEED|TREASURY_PRIVATE_KEY|ATTESTER_PRIVATE_KEY|SETTLEMENT_PRIVATE_KEY|ADMIN_API_SECRET|ATLAS_CONCORDIUM_WALLET_EXPORT_JSON|X402_SPONSOR_WALLET_EXPORT_JSON|DATABASE_URL|DATABASE_URL_UNPOOLED)\b/,
+          /\b(?:ORBITFLARE_RPC_URL|AGENT_MASTER_SEED|TREASURY_PRIVATE_KEY|ATTESTER_PRIVATE_KEY|SETTLEMENT_PRIVATE_KEY|ADMIN_API_SECRET|INNGEST_SIGNING_KEY|INNGEST_EVENT_KEY|ATLAS_CONCORDIUM_WALLET_EXPORT_JSON|X402_SPONSOR_WALLET_EXPORT_JSON|DATABASE_URL|DATABASE_URL_UNPOOLED)\b/,
       },
     ];
 
@@ -120,8 +124,13 @@ describe("Browser/server import boundary & workspace hygiene (section 2.1)", () 
 
     for (const dir of browserDirs) {
       for (const file of walkFiles(dir, tsExts)) {
-        const content = readFileSync(file, "utf8");
         const rel = relative(ROOT, file).replace(/\\/g, "/");
+        // Next.js App Router server-only Route Handlers under apps/web/app/api/**/route.ts
+        // are strictly isolated on Node.js and validated separately below.
+        if (/^apps\/web\/app\/api\/(?:.+\/)?route\.ts$/.test(rel)) {
+          continue;
+        }
+        const content = readFileSync(file, "utf8");
         for (const { label, pattern } of forbiddenPatterns) {
           if (pattern.test(content)) {
             violations.push(`${rel}: forbidden ${label}`);
@@ -131,6 +140,21 @@ describe("Browser/server import boundary & workspace hygiene (section 2.1)", () 
     }
 
     expect(violations).toEqual([]);
+  });
+
+  it("ensures every Next.js API route handler under apps/web/app/api is strictly server-only Node.js", () => {
+    const apiDir = join(ROOT, "apps/web/app/api");
+    if (!existsSync(apiDir)) return;
+    const files = walkFiles(apiDir, new Set([".ts", ".tsx", ".js", ".jsx", ".mjs"]));
+    expect(files.length).toBeGreaterThanOrEqual(1);
+    for (const file of files) {
+      const rel = relative(ROOT, file).replace(/\\/g, "/");
+      expect(rel).toMatch(/^apps\/web\/app\/api\/(?:.+\/)?route\.ts$/);
+      const content = readFileSync(file, "utf8");
+      expect(content).toContain('import "server-only"');
+      expect(content).toContain('export const runtime = "nodejs"');
+      expect(content).not.toMatch(/["']use client["']/);
+    }
   });
 
   it("verifies all WSL shell scripts use LF-only line endings", () => {

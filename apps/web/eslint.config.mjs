@@ -13,6 +13,7 @@ const eslintConfig = defineConfig([
       "hooks/**/*.{ts,tsx}",
       "lib/**/*.{ts,tsx}",
     ],
+    ignores: ["app/api/**/route.ts"],
     rules: {
       "no-restricted-imports": [
         "error",

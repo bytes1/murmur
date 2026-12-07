@@ -420,11 +420,13 @@ export class ConcordiumRegistry {
     const bindingOwner =
       binding === null || typeof binding === "string"
         ? binding
-        : (row.owner_account ?? null);
+        : (row.owner ?? row.owner_account ?? null);
     if (
       (typeof binding === "object" &&
         binding !== null &&
-        row.network !== "testnet") ||
+        (row.network !== "testnet" ||
+          (row.status !== undefined && row.status !== "Active") ||
+          (row.owner !== undefined && row.owner_account !== undefined && row.owner !== row.owner_account))) ||
       (bindingOwner !== null && typeof bindingOwner !== "string")
     ) {
       throw new TrustFault("INVALID_BINDING_RESPONSE");

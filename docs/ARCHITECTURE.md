@@ -17,6 +17,31 @@ flowchart LR
     Inbox --> SSE["Stage-scoped outbox"]
 ```
 
+## Vercel + Inngest Serverless Durable Execution
+
+Murmur supports zero-Railway deployment on **Vercel Functions + Inngest (`inngest@4.27.0`) + NeonDB**:
+
+```mermaid
+flowchart LR
+    Cron["Inngest 6h UTC Cron (00/06/12/18)"] --> MarketFn["murmur-market-cycle (/api/inngest)"]
+    Operator["QA Admin Trigger (/api/admin/inngest/trigger)"] --> MarketFn
+    MarketFn --> Slot["Neon Unique Slot Claim (stage + slotIso)"]
+    Slot --> Discovery["Echo -> Sage -> Atlas -> Sentinel"]
+    Discovery --> Chain["Reconcile-First Create -> Fund -> Publish"]
+    Chain --> Event["Emit murmur/oracle.market.scheduled"]
+    Event --> OracleFn["murmur-oracle-market-lifecycle"]
+    OracleFn --> Sleep1["step.sleepUntil(observationAtUtc)"]
+    Sleep1 --> Council["Alpha/Beta/Gamma Vote + Vigil Audit"]
+    Council --> Sleep2["Challenge Window / Appeal waitForEvent"]
+    Sleep2 --> Settle["Atomic PDA Settle -> Redeem -> Claim Bonds"]
+    Web["Next.js Web UI"] --> Api["Serverless Hono (/api/[[...route]])"]
+    Api --> Neon[("Neon Pooled + Direct")]
+```
+
+- **Serverless runtime routes:** `apps/web/app/api/inngest/route.ts` (`inngest/next`) and `apps/web/app/api/[[...route]]/route.ts` (`@murmur/runtime/serverless`) isolate all server code behind `"server-only"` and `runtime = "nodejs"` while keeping browser bundles 100% free of server/Inngest credentials.
+- **Retry-safe Solana writes:** Every on-chain step (`create-market`, `fund-market`) reconciles existing `TransactionIntent` signatures (`finance.reconcile`) before broadcasting and never publishes before funding confirms on-chain.
+- **Independent per-market oracle lifecycles:** Each published market spawns an idempotent `murmur-oracle-market-lifecycle` run with `step.sleepUntil` / `step.waitForEvent("murmur/oracle.appeal.reviewed")`, backed by a 2-hour `murmur-oracle-reconcile-sweep` safety net.
+
 ## Demo and lifecycle diagrams
 
 ```mermaid

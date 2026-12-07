@@ -47,6 +47,7 @@ export function createPublicActivitySseStream(params: {
   let closed = false;
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  let serverlessCloseTimer: ReturnType<typeof setTimeout> | null = null;
   let polling = false;
   let caughtUp = false;
   let lastOverlapAt = Date.now();
@@ -64,6 +65,10 @@ export function createPublicActivitySseStream(params: {
     if (heartbeatTimer) {
       clearInterval(heartbeatTimer);
       heartbeatTimer = null;
+    }
+    if (serverlessCloseTimer) {
+      clearTimeout(serverlessCloseTimer);
+      serverlessCloseTimer = null;
     }
     params.onClose?.();
   };
@@ -149,6 +154,14 @@ export function createPublicActivitySseStream(params: {
         heartbeatTimer = setInterval(() => {
           if ((controller.desiredSize ?? 0) >= 0) enqueueText(`: heartbeat ${new Date().toISOString()}\n\n`);
         }, heartbeatIntervalMs);
+
+        // On Vercel serverless functions, close cleanly before function timeout so the browser reconnects smoothly.
+        if (process.env.VERCEL === "1") {
+          serverlessCloseTimer = setTimeout(() => {
+            cleanup();
+            try { controller.close(); } catch { /* already closed */ }
+          }, 15_000);
+        }
       }
     },
     cancel() {

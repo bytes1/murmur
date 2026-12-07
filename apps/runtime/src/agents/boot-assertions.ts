@@ -336,24 +336,32 @@ export function loadCommittedAgentCardsFromRepo(repoRoot: string): {
   const cardFilesByAgentId = new Map<string, string>();
   for (const agent of EXECUTION_AGENTS) {
     const relPath = buildAgentCardPublicPath(agent.id).replace(/^\/+/, "");
-    const absPath = resolve(repoRoot, "apps", "web", "public", relPath);
-    if (existsSync(absPath)) {
-      cardFilesByAgentId.set(agent.id, readFileSync(absPath, "utf8"));
+    const monorepoPath = resolve(repoRoot, "apps", "web", "public", relPath);
+    const localPublicPath = resolve(repoRoot, "public", relPath);
+    const absPath = existsSync(/* turbopackIgnore: true */ monorepoPath)
+      ? monorepoPath
+      : localPublicPath;
+    if (existsSync(/* turbopackIgnore: true */ absPath)) {
+      cardFilesByAgentId.set(
+        agent.id,
+        readFileSync(/* turbopackIgnore: true */ absPath, "utf8"),
+      );
     }
   }
 
-  const manifestPath = resolve(
-    repoRoot,
-    "packages",
-    "core",
-    "src",
-    "agents",
-    "cards-manifest.json",
-  );
+  const manifestCandidates = [
+    resolve(repoRoot, "packages", "core", "src", "agents", "cards-manifest.json"),
+    resolve(repoRoot, "..", "..", "packages", "core", "src", "agents", "cards-manifest.json"),
+  ];
   let manifest: AgentCardsManifest | null = null;
-  if (existsSync(manifestPath)) {
-    const raw = JSON.parse(readFileSync(manifestPath, "utf8"));
-    manifest = AgentCardsManifestSchema.parse(raw);
+  for (const manifestPath of manifestCandidates) {
+    if (existsSync(/* turbopackIgnore: true */ manifestPath)) {
+      const raw = JSON.parse(
+        readFileSync(/* turbopackIgnore: true */ manifestPath, "utf8"),
+      );
+      manifest = AgentCardsManifestSchema.parse(raw);
+      break;
+    }
   }
 
   return { cardFilesByAgentId, manifest };

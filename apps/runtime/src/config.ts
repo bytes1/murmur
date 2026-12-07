@@ -34,10 +34,13 @@ export interface RuntimeConfig {
 
 export function loadLocalEnvFallback(repoRoot: string): Record<string, string> {
   const result: Record<string, string> = {};
+  if (process.env.VERCEL === "1") {
+    return result;
+  }
   for (const filename of [".env", ".env.local"]) {
     const filePath = resolve(repoRoot, filename);
-    if (!existsSync(filePath)) continue;
-    for (const rawLine of readFileSync(filePath, "utf8").split(/\r?\n/)) {
+    if (!existsSync(/* turbopackIgnore: true */ filePath)) continue;
+    for (const rawLine of readFileSync(/* turbopackIgnore: true */ filePath, "utf8").split(/\r?\n/)) {
       const line = rawLine.trim();
       if (!line || line.startsWith("#")) continue;
       const eq = line.indexOf("=");

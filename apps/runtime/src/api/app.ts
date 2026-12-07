@@ -101,7 +101,7 @@ export function createRuntimeApp(params: {
   if (params.externalRoutes) app.route("/", params.externalRoutes);
   app.route("/api/analytics", createTradingAnalyticsApp(db, config, serverRpc, params.tradingConfig));
 
-  app.get("/health", async (c) => {
+  const healthHandler = async (c: Context) => {
     const [pooled, direct, chain, scheduler] = await Promise.all([
       db.pingPooled(),
       db.pingDirect(),
@@ -166,7 +166,9 @@ export function createRuntimeApp(params: {
       },
       coreHealthy ? 200 : 503,
     );
-  });
+  };
+  app.get("/health", healthHandler);
+  app.get("/api/health", healthHandler);
 
   app.get("/api/config", (c) => {
     const boot = probes.getBootAssertion();

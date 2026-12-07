@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./inngest": "./src/inngest/index.ts",
+    "./serverless": "./src/serverless.ts"
+  },
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc --noEmit && node build.mjs",
@@ -25,6 +29,7 @@
     "@x402/core": "2.33.0",
     "ai": "6.0.90",
     "hono": "4.13.23",
+    "inngest": "^4.27.0",
     "pg": "8.23.1",
     "pg-boss": "12.41.0",
     "zod": "3.25.76"

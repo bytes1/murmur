@@ -20,6 +20,7 @@ import {
 } from "@murmur/solana/client";
 import type { ChallengeEvidenceDocumentV1 } from "@murmur/oracle";
 import type { RuntimeConfig } from "../config";
+import { emitOracleAppealReviewed } from "../inngest/client";
 import {
   acceptsWalletProof,
   marketReference,
@@ -787,6 +788,12 @@ export function createOracleApiRoutes(deps: {
         await service.settlementKeeper
           .processMarket(intent.marketId, { executeWrites: false })
           .catch(() => undefined);
+        if (intent.actionType === "ORACLE_RESOLVE_CHALLENGE") {
+          await emitOracleAppealReviewed({
+            marketId: intent.marketId,
+            reviewTxSignature: signature,
+          });
+        }
       }
     }
     return c.json({ status });

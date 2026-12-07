@@ -284,6 +284,15 @@ describe("Part 08 — Concordium TestNet config, MCP registry & CIS-8 external k
             latest_block_hash: "b".repeat(64),
             latest_block_height: 51_745_000,
           });
+        case "agent_by_external_reference":
+          return wrap(null);
+        case "owner_of_key":
+          return wrap({
+            network: "testnet",
+            owner: TEST_CONCORDIUM_OWNER,
+            external_key: extKey,
+            status: "Active",
+          });
         case "build_cis8_canonical_bytes":
           return wrap({
             network: "testnet",
@@ -314,6 +323,7 @@ describe("Part 08 — Concordium TestNet config, MCP registry & CIS-8 external k
     };
 
     const registry = new ConcordiumRegistry(mockMcp);
+    await expect(registry.lookup(extKey)).resolves.toMatchObject({ bindingOwner: TEST_CONCORDIUM_OWNER });
     const canonical = await registry.bindingBytes(TEST_CONCORDIUM_OWNER, extKey);
     expect(canonical.equals(expectedPreimage)).toBe(true);
 

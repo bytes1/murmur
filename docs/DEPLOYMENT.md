@@ -18,7 +18,54 @@ Import the **web** application as a single Next.js project. Set Root Directory t
 - **Stage switching**: Next.js inlines `NEXT_PUBLIC_APP_STAGE` at build time; switching between `qa` and `public` requires rebuilding and redeploying the web app in lockstep with the runtime.
 - **Static Agent Cards**: committed under `apps/web/public/agents/<agent-id>/v1/agent-card.json` after one-time `AGENT_MASTER_SEED` bootstrap. Verify deployed HTTPS byte hashes via `pnpm agents:bootstrap --verify-remote` before Part 08 Concordium registration.
 
-## Runtime (Railway — Root Monorepo Deployment)
+## Unified Vercel + Inngest + Neon Deployment (Recommended — Zero Railway)
+
+Murmur now runs its Next.js UI, serverless Hono HTTP API (`/api/[[...route]]`), and durable autonomous agent workflows (`/api/inngest`) directly on **Vercel Functions + Inngest + NeonDB**, removing the need for an always-on Railway worker.
+
+### 1. Vercel Project Setup
+
+- **Framework:** Next.js (`16.5.0`), Node `22`, `pnpm@10.27.0`.
+- **Root Directory:** `apps/web` with **Include source files outside of the Root Directory in the Build Step** enabled.
+- **File tracing:** `apps/web/next.config.ts` sets `outputFileTracingIncludes` for `/api/**` to bundle `./public/agents/**/*` and `../../packages/core/src/agents/cards-manifest.json` so boot integrity assertions (`runBootIntegrityCheck`) pass inside Vercel serverless functions (`/var/task`).
+- **Serverless API routes:**
+  - `GET | POST | PUT /api/inngest` (`apps/web/app/api/inngest/route.ts`) — Signed Inngest v4 handler serving `murmur-market-cycle`, `murmur-oracle-market-lifecycle`, `murmur-oracle-reconcile-sweep`, and `murmur-trading-analysis-cycle`.
+  - `/api/[[...route]]` (`apps/web/app/api/[[...route]]/route.ts`) — Serverless Hono runtime serving `/api/health`, `/api/config`, `/api/markets/*`, `/api/rpc`, `/api/agents/*`, `/api/oracle/*`, `/api/services/*`, `/api/commerce/*`, `/api/v1/*`, `/api/activity`, `/api/events` (bounded 15 s serverless SSE window with cursor HTTP catch-up), and QA-only `POST /api/admin/inngest/trigger`.
+
+### 2. Required Vercel Environment Variables (QA Rollout)
+
+Set **public** build variables (`NEXT_PUBLIC_*`) and **server-only** secrets on the Vercel project (using a dedicated **Neon QA branch**):
+
+- **Public (`NEXT_PUBLIC_*`):**
+  - `NEXT_PUBLIC_APP_STAGE=qa`
+  - `NEXT_PUBLIC_APP_URL=https://<your-vercel-domain>`
+  - `NEXT_PUBLIC_RUNTIME_URL=https://<your-vercel-domain>` (same origin — routes to `/api/[[...route]]`)
+  - `NEXT_PUBLIC_SOLANA_RPC_URL=https://<your-vercel-domain>/api/rpc`
+  - `NEXT_PUBLIC_PM_AMM_PROGRAM_ID=GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`
+  - `NEXT_PUBLIC_COLLATERAL_MINT=3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ`
+  - `NEXT_PUBLIC_MURMUR_PROGRAM_ID=A2WKX5dfcc3nNrUBgbZoYANkrGVMSBKEGkJSKLGxJk3f`
+- **Server-only secrets (NEVER prefix with `NEXT_PUBLIC_`):**
+  - `DATABASE_URL` (Neon QA pooled `-pooler` URL) & `DATABASE_URL_UNPOOLED` (Neon QA direct URL)
+  - `ORBITFLARE_RPC_URL` & `SOLANA_DEVNET_GENESIS_HASH=EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG`
+  - `AGENT_MASTER_SEED` (exact 64-byte base64 seed matching committed Agent Cards; never regenerate) & `AGENT_WALLET_DERIVATION_VERSION=1`
+  - `RUNTIME_ALLOWED_ORIGIN=https://<your-vercel-domain>` & `EXTERNAL_API_ORIGIN=https://<your-vercel-domain>`
+  - `GOOGLE_GENERATIVE_AI_API_KEY` (or `OPENAI_API_KEY`) for Sage/Atlas
+  - `ADMIN_API_SECRET` (protects `POST /api/admin/inngest/trigger` & `/api/admin/*`)
+  - `INNGEST_SIGNING_KEY` & `INNGEST_EVENT_KEY` (auto-injected when linking the official Inngest Vercel Integration, or pasted from Inngest Cloud)
+  - **Execution switches (safe QA defaults):**
+    - `ENABLE_AUTONOMOUS_EXECUTION=false` (keeps recurring cron runs read-only discovery/proposal only)
+    - `ENABLE_INNGEST_QA_EXECUTION=false` (set `true` only when ready to trigger a single operator-authorized QA market creation)
+    - `AGENT_RESEARCH_MODE=internal` & `ENABLE_AGENT_SERVICE_PAYMENTS=false`
+
+### 3. Inngest Cloud Sync & QA Rollout Sequence
+
+1. Apply pending Prisma migrations against the **dedicated Neon QA branch** direct URL (`pnpm db:migrate:deploy`).
+2. Deploy to Vercel and connect the **Inngest Vercel Integration** (or register `https://<your-vercel-domain>/api/inngest` in Inngest Cloud). Confirm all 4 functions sync (`murmur-market-cycle`, `murmur-oracle-market-lifecycle`, `murmur-oracle-reconcile-sweep`, `murmur-trading-analysis-cycle`).
+3. Verify `GET https://<your-vercel-domain>/api/health` returns `200 ok`, `agentBootIntegrity.mode: "verified_ready"`, and `pgBoss.schema: "inngest"`.
+4. **Phase A (Read-only discovery smoke):** Leave `ENABLE_AUTONOMOUS_EXECUTION=false` and `ENABLE_INNGEST_QA_EXECUTION=false`. Wait for a 6-hour UTC cron (`00:00`, `06:00`, `12:00`, `18:00 UTC`) or trigger `POST /api/admin/inngest/trigger` with `{ "kind": "market_cycle", "operatorAuthorized": false }`. Verify Echo -> Sage -> Atlas -> Sentinel complete in Inngest logs and Neon records `DISCOVERY_ONLY_NO_EXECUTION` without sending any Solana transaction.
+5. **Phase B (Single operator-authorized QA market):** After `ProtocolConfig`, Concordium registrations, and devnet agent SOL/mUSDC are verified, set `ENABLE_INNGEST_QA_EXECUTION=true` in Vercel QA env and send `POST /api/admin/inngest/trigger` (`Authorization: Bearer <ADMIN_API_SECRET>`) with `{ "kind": "market_cycle", "operatorAuthorized": true }`. Verify separate durable steps (`authorize-and-reserve` -> `create-market` -> `fund-market` -> `publish-market` -> `schedule-market-oracle`) and inspect the spawned `murmur-oracle-market-lifecycle` run sleeping until `observationAtUtc`.
+6. **Local Inngest Dev Server:** Run `pnpm --filter @murmur/web dev` on port `3000` and `npx inngest-cli@latest dev -u http://localhost:3000/api/inngest` (with `INNGEST_DEV=1` locally) to test cron triggers, retries, and `step.sleepUntil` locally.
+
+## Legacy Always-On Runtime (Optional Railway Fallback)
 
 Link the repository root to a Railway service. Railway uses `railway.json` to select the runtime Dockerfile, Prisma predeploy command and health endpoint. Verify the authorized Neon branch and run migration status using its direct URL before allowing the predeploy command to apply migrations. The Docker image includes the public Agent Cards and manifest used by boot assertions. Secrets belong in runtime variables. [Railway Dockerfiles](https://docs.railway.com/builds/dockerfiles) · [Railway predeploy](https://docs.railway.com/deployments/pre-deploy-command)
 
