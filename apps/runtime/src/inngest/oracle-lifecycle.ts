@@ -40,6 +40,48 @@ export interface OracleSnapshot {
 }
 
 const DEADLINE_BUFFER_MS = 3_000;
+const OBSERVATION_BUFFER_MS = 25_000;
+const OBSERVATION_RETRY_DELAY_MS = 60_000;
+const MAX_OBSERVATION_RETRIES = 2;
+
+const REFRESHABLE_TRUST_REASON_CODES = new Set([
+  "AGENT_ATTESTATION_REQUIRED",
+  "AGENT_TRUST_REQUIRED",
+  "OBSERVATION_STALE",
+  "SOLANA_VOTE_ATTESTATION_INVALID_OR_EXPIRED",
+  "SOLANA_VOTE_ATTESTATION_MISSING",
+]);
+
+async function runCouncilVote(
+  ctx: InngestRuntimeContext,
+  agentId: (typeof ORACLE_COUNCIL_IDS)[number],
+  marketId: string,
+) {
+  const authorizedQaRun = Boolean(ctx.qaOperatorExecutionAllowed);
+  let result = await ctx.oracleService.council.evaluateAndVote({
+    agentId,
+    marketId,
+    authorizedQaRun,
+  });
+
+  if (
+    result &&
+    result.state === "BLOCKED" &&
+    result.reasonCode &&
+    REFRESHABLE_TRUST_REASON_CODES.has(result.reasonCode) &&
+    typeof ctx.keeper?.refresh === "function" &&
+    ctx.keeper.config?.writesEnabled
+  ) {
+    await ctx.keeper.refresh(agentId, true).catch(() => undefined);
+    result = await ctx.oracleService.council.evaluateAndVote({
+      agentId,
+      marketId,
+      authorizedQaRun,
+    });
+  }
+
+  return result;
+}
 
 async function readMarketOracleSnapshot(
   ctx: InngestRuntimeContext,
@@ -102,7 +144,7 @@ export interface OracleLifecycleResult {
 }
 
 export async function executeOracleLifecycle(params: {
-  readonly eventData: OracleMarketScheduledData;
+  readonly eventData: Partial<OracleMarketScheduledData>;
   readonly step: OracleLifecycleStepTools;
   readonly withContext?: typeof withInngestContext;
   readonly readSnapshot?: (ctx: InngestRuntimeContext, marketId: string) => Promise<OracleSnapshot>;
@@ -111,9 +153,22 @@ export async function executeOracleLifecycle(params: {
   const runWithCtx = params.withContext ?? withInngestContext;
   const loadSnapshot = params.readSnapshot ?? readMarketOracleSnapshot;
   const now = params.now ?? (() => new Date());
-  const { marketId, stage } = params.eventData;
+  const marketId = params.eventData.marketId?.trim() ?? "";
+  const fallbackStage: AppStage = params.eventData.stage ?? "qa";
   let votesAttempted = 0;
   let redemptionsAttempted = 0;
+
+  if (!marketId) {
+    return {
+      marketId: "",
+      stage: fallbackStage,
+      finalStatus: "MISSING",
+      settlement: "PENDING",
+      votesAttempted,
+      redemptionsAttempted,
+      reason: "MISSING_MARKET_ID",
+    };
+  }
 
   // Step 1: Load authoritative on-chain deadlines and status.
   let snapshot = await params.step.run("load-market-deadlines", async () =>
@@ -123,7 +178,7 @@ export async function executeOracleLifecycle(params: {
   if (!snapshot.exists) {
     return {
       marketId,
-      stage,
+      stage: fallbackStage,
       finalStatus: "MISSING",
       settlement: "PENDING",
       votesAttempted,
@@ -147,27 +202,75 @@ export async function executeOracleLifecycle(params: {
     };
   }
 
-  // Step 2: Sleep durably until committed UTC observation timestamp (even minutes after creation).
+  // Step 2: Sleep durably until committed UTC observation timestamp + safety buffer
+  // (e.g. Coinbase enforces a 15s finalized candle-close safety buffer).
   const observationIso = snapshot.observationAtIso ?? params.eventData.observationAtUtc ?? null;
-  if (snapshot.onchainStatus === "OPEN" && observationIso) {
-    const obsMs = Date.parse(observationIso);
-    if (Number.isFinite(obsMs) && obsMs > now().getTime()) {
+  const obsMs = observationIso ? Date.parse(observationIso) : NaN;
+  if (snapshot.onchainStatus === "OPEN" && Number.isFinite(obsMs)) {
+    const firstWakeMs = obsMs + OBSERVATION_BUFFER_MS;
+    if (firstWakeMs > now().getTime()) {
       await params.step.sleepUntil(
         "wait-for-observation",
-        new Date(obsMs + DEADLINE_BUFFER_MS),
+        new Date(firstWakeMs),
       );
     }
   }
 
-  // Step 3: Run each Oracle Council member in its own independent durable step.
+  // Step 3: Run each Oracle Council member in its own independent durable step,
+  // with bounded deterministic retries when observation data is temporarily unavailable.
   if (snapshot.onchainStatus === "OPEN") {
+    let retryAgents: (typeof ORACLE_COUNCIL_IDS)[number][] = [];
     for (const agentId of ORACLE_COUNCIL_IDS) {
-      await params.step.run(`oracle-vote-${agentId}`, async () =>
-        runWithCtx({}, (ctx) =>
-          ctx.oracleService.council.evaluateAndVote({ agentId, marketId }),
-        ),
+      const outcome = await params.step.run(`oracle-vote-${agentId}`, async () =>
+        runWithCtx({}, (ctx) => runCouncilVote(ctx, agentId, marketId)),
       );
       votesAttempted += 1;
+      if (
+        outcome &&
+        (outcome.state === "RETRY_PENDING" ||
+          outcome.state === "WAITING_FOR_OBSERVATION")
+      ) {
+        retryAgents.push(agentId);
+      }
+    }
+
+    const voteDeadlineMs = snapshot.initialVoteDeadlineIso
+      ? Date.parse(snapshot.initialVoteDeadlineIso)
+      : NaN;
+    for (
+      let attempt = 1;
+      attempt <= MAX_OBSERVATION_RETRIES && retryAgents.length > 0;
+      attempt += 1
+    ) {
+      if (Number.isFinite(obsMs)) {
+        const retryAtMs =
+          obsMs + OBSERVATION_BUFFER_MS + attempt * OBSERVATION_RETRY_DELAY_MS;
+        if (Number.isFinite(voteDeadlineMs) && retryAtMs >= voteDeadlineMs - 60_000) {
+          break;
+        }
+        if (retryAtMs > now().getTime()) {
+          await params.step.sleepUntil(
+            `wait-observation-retry-${attempt}`,
+            new Date(retryAtMs),
+          );
+        }
+      }
+      const nextRetry: (typeof ORACLE_COUNCIL_IDS)[number][] = [];
+      for (const agentId of retryAgents) {
+        const outcome = await params.step.run(
+          `oracle-vote-${agentId}-retry-${attempt}`,
+          async () => runWithCtx({}, (ctx) => runCouncilVote(ctx, agentId, marketId)),
+        );
+        votesAttempted += 1;
+        if (
+          outcome &&
+          (outcome.state === "RETRY_PENDING" ||
+            outcome.state === "WAITING_FOR_OBSERVATION")
+        ) {
+          nextRetry.push(agentId);
+        }
+      }
+      retryAgents = nextRetry;
     }
 
     await params.step.run("vigil-audit-post-vote", async () =>
@@ -308,8 +411,7 @@ export function createOracleLifecycleFunction(
     {
       id: "murmur-oracle-market-lifecycle",
       name: "Murmur Per-Market Oracle & Settlement Lifecycle",
-      triggers: [oracleMarketScheduledEvent],
-      idempotency: 'event.data.marketId + ":" + event.data.stage',
+      triggers: [oracleMarketScheduledEvent, oracleAppealReviewedEvent],
       concurrency: [{ limit: 1, key: "event.data.marketId" }],
       retries: 3,
     },
@@ -324,7 +426,7 @@ export function createOracleLifecycleFunction(
           step.sendEvent(id, payload as never),
       };
       return executeOracleLifecycle({
-        eventData: event.data as OracleMarketScheduledData,
+        eventData: (event.data ?? {}) as Partial<OracleMarketScheduledData>,
         step: adaptedStep,
         withContext: deps.withContext,
       });
@@ -346,6 +448,9 @@ export function createOracleSweepFunction(
     async ({ step }) => {
       const candidates = await step.run("scan-pending-markets", async () =>
         (deps.withContext ?? withInngestContext)({}, async (ctx) => {
+          const nowMs = Date.now();
+          const overdueObservation = new Date(nowMs - 2 * 60_000);
+          const overdueDeadline = new Date(nowMs - 60_000);
           const markets = await ctx.db.prisma.market.findMany({
             where: {
               stage: ctx.runtime.appStage,
@@ -353,8 +458,40 @@ export function createOracleSweepFunction(
               publishedAt: { not: null },
               marketRecordPda: { not: null },
               OR: [
-                { onchainStatus: { not: "SETTLED" } },
-                { challenge: { bondClaimed: false } },
+                {
+                  onchainStatus: "OPEN",
+                  observationAtUtc: { lte: overdueObservation },
+                },
+                {
+                  onchainStatus: "PROPOSED",
+                  OR: [
+                    { resolution: { is: null } },
+                    { resolution: { is: { challengeDeadlineUtc: null } } },
+                    {
+                      resolution: {
+                        is: { challengeDeadlineUtc: { lte: overdueDeadline } },
+                      },
+                    },
+                  ],
+                },
+                {
+                  onchainStatus: "DISPUTED",
+                  OR: [
+                    { resolution: { is: null } },
+                    { resolution: { is: { appealDeadlineUtc: null } } },
+                    {
+                      resolution: {
+                        is: { appealDeadlineUtc: { lte: overdueDeadline } },
+                      },
+                    },
+                  ],
+                },
+                {
+                  onchainStatus: { in: ["REVIEWED", "FINALIZED", "ESCALATED"] },
+                },
+                {
+                  challenge: { is: { bondClaimed: false } },
+                },
               ],
             },
             orderBy: [{ tradingEndAtUtc: "asc" }],

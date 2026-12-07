@@ -490,13 +490,14 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
       { exists: true, marketId: "mkt_1", stage: "qa", onchainStatus: "SETTLED", settlement: "VERIFIED", observationAtIso: obsIso, initialVoteDeadlineIso: voteDeadlineIso, challengeDeadlineIso, appealDeadlineIso: null, bondClaimPending: false },
     ];
     let idxA = 0;
-    const evaluateAndVote = vi.fn(async () => ({ status: "CONFIRMED" }));
+    const evaluateAndVote = vi.fn(async () => ({ state: "COMPLETED" }));
     const auditMarket = vi.fn(async () => ({ ok: true }));
     const processMarket = vi.fn(async () => ({ action: "SETTLED" }));
     const redeemAgentForMarket = vi.fn(async () => ({ redeemed: true }));
 
     const withOracleCtx: typeof import("../apps/runtime/src/inngest").withInngestContext = async (_opts, fn) =>
       fn({
+        qaOperatorExecutionAllowed: true,
         oracleConfig: { keeperFeePayer: null },
         oracleService: {
           council: { evaluateAndVote },
@@ -519,10 +520,15 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
     expect(resA.votesAttempted).toBe(3);
     expect(resA.redemptionsAttempted).toBe(2);
     expect(toolsA.sleeps).toEqual([
-      { id: "wait-for-observation", until: "2026-12-07T18:15:03.000Z" },
+      { id: "wait-for-observation", until: "2026-12-07T18:15:25.000Z" },
       { id: "wait-challenge-deadline", until: "2026-12-07T18:20:03.000Z" },
     ]);
     expect(evaluateAndVote).toHaveBeenCalledTimes(3);
+    expect(evaluateAndVote).toHaveBeenNthCalledWith(1, {
+      agentId: "oracle-alpha",
+      marketId: "mkt_1",
+      authorizedQaRun: true,
+    });
     expect(processMarket).toHaveBeenCalledTimes(1);
     expect(redeemAgentForMarket).toHaveBeenCalledTimes(2);
 
@@ -552,5 +558,53 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
     });
     // Called once to settle/process dispute, plus once for post-settlement bond claim!
     expect(processMarket).toHaveBeenCalledTimes(2);
+
+    // --- Path C: Transient RETRY_PENDING observation retries deterministically, and appeal-reviewed trigger settles REVIEWED without stage ---
+    const retrySnapshots: OracleSnapshot[] = [
+      { exists: true, marketId: "mkt_3", stage: "qa", onchainStatus: "OPEN", settlement: "PENDING", observationAtIso: obsIso, initialVoteDeadlineIso: voteDeadlineIso, challengeDeadlineIso: null, appealDeadlineIso: null, bondClaimPending: false },
+      { exists: true, marketId: "mkt_3", stage: "qa", onchainStatus: "PROPOSED", settlement: "PENDING", observationAtIso: obsIso, initialVoteDeadlineIso: voteDeadlineIso, challengeDeadlineIso, appealDeadlineIso: null, bondClaimPending: false },
+      { exists: true, marketId: "mkt_3", stage: "qa", onchainStatus: "PROPOSED", settlement: "PENDING", observationAtIso: obsIso, initialVoteDeadlineIso: voteDeadlineIso, challengeDeadlineIso, appealDeadlineIso: null, bondClaimPending: false },
+      { exists: true, marketId: "mkt_3", stage: "qa", onchainStatus: "SETTLED", settlement: "VERIFIED", observationAtIso: obsIso, initialVoteDeadlineIso: voteDeadlineIso, challengeDeadlineIso, appealDeadlineIso: null, bondClaimPending: false },
+    ];
+    let idxC = 0;
+    let callsC = 0;
+    evaluateAndVote.mockReset();
+    evaluateAndVote.mockImplementation(async () => {
+      callsC += 1;
+      return callsC <= 3 ? { state: "RETRY_PENDING" } : { state: "COMPLETED" };
+    });
+    const toolsC = makeStepTools();
+    const resC = await executeOracleLifecycle({
+      eventData: { marketId: "mkt_3" },
+      step: toolsC.oracleStep,
+      withContext: withOracleCtx,
+      readSnapshot: async () => retrySnapshots[idxC++]!,
+      now: () => new Date(startMs),
+    });
+    expect(resC.finalStatus).toBe("SETTLED");
+    expect(resC.votesAttempted).toBe(6);
+    expect(toolsC.sleeps).toEqual([
+      { id: "wait-for-observation", until: "2026-12-07T18:15:25.000Z" },
+      { id: "wait-observation-retry-1", until: "2026-12-07T18:16:25.000Z" },
+      { id: "wait-challenge-deadline", until: "2026-12-07T18:20:03.000Z" },
+    ]);
+
+    const reviewedSnapshots: OracleSnapshot[] = [
+      { exists: true, marketId: "mkt_4", stage: "qa", onchainStatus: "REVIEWED", settlement: "PENDING", observationAtIso: obsIso, initialVoteDeadlineIso: voteDeadlineIso, challengeDeadlineIso: null, appealDeadlineIso: null, bondClaimPending: false },
+      { exists: true, marketId: "mkt_4", stage: "qa", onchainStatus: "SETTLED", settlement: "VERIFIED", observationAtIso: obsIso, initialVoteDeadlineIso: voteDeadlineIso, challengeDeadlineIso: null, appealDeadlineIso: null, bondClaimPending: false },
+    ];
+    let idxD = 0;
+    processMarket.mockClear();
+    const toolsD = makeStepTools();
+    const resD = await executeOracleLifecycle({
+      eventData: { marketId: "mkt_4" },
+      step: toolsD.oracleStep,
+      withContext: withOracleCtx,
+      readSnapshot: async () => reviewedSnapshots[idxD++]!,
+      now: () => new Date(startMs),
+    });
+    expect(resD.finalStatus).toBe("SETTLED");
+    expect(processMarket).toHaveBeenCalledTimes(1);
+    expect(toolsD.ranSteps).toContain("finalize-reviewed-settlement");
   });
 });

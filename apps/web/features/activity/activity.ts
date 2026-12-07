@@ -2,7 +2,8 @@ export type Activity = {
   external?: { wallet: string; submissionId: string };
   id: string; sequence: string; type: string; agentId: string | null; marketId: string | null;
   txSignature: string | null; createdAt: string; category: string | null; evidenceHash: string | null;
-  summary: string; status: "started" | "pending" | "completed" | "confirmed" | "blocked" | "failed" | "abstained" | "recorded";
+  summary: string; detail?: string; outcome?: string;
+  status: "started" | "pending" | "completed" | "confirmed" | "blocked" | "failed" | "abstained" | "recorded";
   commerce?: { requestId: string; transactionHash: string | null; amountAtomic: string | null; asset: string | null;
     decimals: number | null; buyer: string | null; provider: string | null };
 };
@@ -33,9 +34,14 @@ export function normalizeActivity(raw: unknown, stage: string): Activity | null 
       : /completed|approved|validated|discovered|verified|delivered|consumed/.test(state) ? "completed" : /started|analyzing|requested|researching/.test(state) ? "started"
         : /pending|submitted|processing|confirm|verifying|reconciliation/.test(state) ? "pending" : "recorded";
   const label = type.replace(/^(agent|oracle|workflow|market|source|commerce|external)\./, "").replace(/[_.:-]+/g, " ").toLowerCase();
+  const detailText = [p.publicSummary, p.summary, p.reason]
+    .find((v): v is string => typeof v === "string" && v.trim().length > 0 && v.length <= 240 && !/https?:\/\/|[\r\n]/i.test(v))?.trim() ?? null;
+  const outcomeText = text(p.outcome, /^(YES|NO|UNKNOWN|APPROVE|REJECT)$/) ?? text(p.finalOutcome, /^(YES|NO)$/);
   return { id: eventId, sequence, type, createdAt, agentId: text(e.agentId, id), marketId: text(e.marketId, id), txSignature,
     category: text(p.category, /^(crypto|sports|weather|politics)$/), evidenceHash: text(p.evidenceHash, /^[a-f0-9]{64}$/),
     status, summary: label.charAt(0).toUpperCase() + label.slice(1),
+    ...(detailText ? { detail: detailText } : {}),
+    ...(outcomeText ? { outcome: outcomeText } : {}),
     ...(externalWallet && submissionId ? { external: { wallet: externalWallet, submissionId } } : {}),
     ...(commerceRequest ? { commerce: { requestId: commerceRequest, transactionHash: concordiumTx,
       amountAtomic: text(p.amountAtomic, /^\d{1,24}$/), asset: text(p.asset, /^(CCD|USDR)$/),

@@ -36,6 +36,21 @@ describe("Part 12 activity feed and citizen routing", () => {
     const unknown = normalizeActivity(dto("44", "new_feature.published"), "qa")!;
     expect(unknown.status).not.toBe("confirmed");
     expect(routeActivity(unknown, now)).toBeNull();
+    const oracleDecision = normalizeActivity({
+      ...dto("45", "oracle.decision_created"),
+      agentId: "oracle-alpha",
+      payload: {
+        outcome: "YES",
+        publicSummary: "coinbase-exchange ETH-USD finalized close 1470.59 USD (GT 1449.79) => YES.",
+      },
+    }, "qa")!;
+    expect(oracleDecision.outcome).toBe("YES");
+    expect(oracleDecision.detail).toBe("coinbase-exchange ETH-USD finalized close 1470.59 USD (GT 1449.79) => YES.");
+    const redactedSummary = normalizeActivity({
+      ...dto("46", "oracle.decision_created"),
+      payload: { publicSummary: "https://internal.local/secret=123" },
+    }, "qa")!;
+    expect(redactedSummary.detail).toBeUndefined();
   });
 
   it("parses split named frames and catch-up delimiters", () => {

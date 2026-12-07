@@ -70,14 +70,111 @@ export function acceptsWalletProof(wallet: PublicKey, message: string, signature
   return verify(null, Buffer.from(message), key, signature);
 }
 
+const COMPUTE_BUDGET_PROGRAM_ID = "ComputeBudget111111111111111111111111111111";
+const PHANTOM_LIGHTHOUSE_PROGRAM_ID = "L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95";
+
+function isSafeComputeBudgetIx(ix: Transaction["instructions"][number]): boolean {
+  if (ix.programId.toBase58() !== COMPUTE_BUDGET_PROGRAM_ID) return false;
+  if (ix.keys.length !== 0 || ix.data.length === 0 || ix.data.length > 9) return false;
+  const tag = ix.data[0];
+  return (tag === 1 && ix.data.length === 5) ||
+    (tag === 2 && ix.data.length === 5) ||
+    (tag === 3 && ix.data.length === 9) ||
+    (tag === 4 && ix.data.length === 5);
+}
+
+function isSafeLighthouseIx(
+  ix: Transaction["instructions"][number],
+  wallet: string,
+  plannedNonWalletWritable: ReadonlySet<string>,
+): boolean {
+  if (ix.programId.toBase58() !== PHANTOM_LIGHTHOUSE_PROGRAM_ID) return false;
+  for (const key of ix.keys) {
+    const addr = key.pubkey.toBase58();
+    if (key.isSigner && addr !== wallet) return false;
+    if (key.isWritable && addr !== wallet) {
+      if (plannedNonWalletWritable.has(addr) || PublicKey.isOnCurve(key.pubkey.toBytes())) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function instructionsEqual(
+  a: Transaction["instructions"][number],
+  b: Transaction["instructions"][number],
+): boolean {
+  if (!a.programId.equals(b.programId)) return false;
+  if (Buffer.compare(a.data, b.data) !== 0) return false;
+  if (a.keys.length !== b.keys.length) return false;
+  for (let i = 0; i < a.keys.length; i += 1) {
+    const ka = a.keys[i]!;
+    const kb = b.keys[i]!;
+    if (!ka.pubkey.equals(kb.pubkey) || ka.isSigner !== kb.isSigner || ka.isWritable !== kb.isWritable) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function validateExternalTransaction(plan: ExecutionPlan, encoded: string, wallet: string) {
   const bytes = Buffer.from(encoded, "base64");
   if (!bytes.length || bytes.length > SOLANA_MAX_LEGACY_TX_BYTES) throw new Error("Invalid signed transaction size.");
   const tx = Transaction.from(bytes);
   if (
-    tx.feePayer?.toBase58() !== wallet || tx.signatures.length !== 1 || !tx.signature ||
-    tx.serializeMessage().toString("base64") !== plan.serializedMessageBase64 || !tx.verifySignatures()
+    tx.feePayer?.toBase58() !== wallet || tx.signatures.length !== 1 || !tx.signature || !tx.verifySignatures()
   ) throw new Error("Wallet signature or transaction message did not match the approved plan.");
+
+  // Fast path: exact byte-for-byte match against approved message.
+  if (tx.serializeMessage().toString("base64") === plan.serializedMessageBase64) {
+    return { signature: encodeBase58(tx.signature), bytes: bytes.toString("base64") };
+  }
+
+  // Wallet compatibility path (Phantom/Solflare/Backpack): wallets routinely inject
+  // ComputeBudget priority fee instructions and/or Phantom Lighthouse guard instructions
+  // before signing. Permit ONLY those non-transferring wrapper instructions while
+  // requiring all planned core instructions, feePayer, and recentBlockhash to match identically.
+  if (!plan.serializedTransactionBase64) {
+    throw new Error("Wallet signature or transaction message did not match the approved plan.");
+  }
+  const plannedTx = Transaction.from(Buffer.from(plan.serializedTransactionBase64, "base64"));
+  if (
+    plannedTx.feePayer?.toBase58() !== wallet ||
+    !tx.recentBlockhash ||
+    tx.recentBlockhash !== plannedTx.recentBlockhash
+  ) {
+    throw new Error("Wallet signature or transaction message did not match the approved plan.");
+  }
+
+  const plannedCore = plannedTx.instructions.filter((ix) => !isSafeComputeBudgetIx(ix));
+  const plannedNonWalletWritable = new Set<string>();
+  for (const ix of plannedCore) {
+    for (const key of ix.keys) {
+      const addr = key.pubkey.toBase58();
+      if (key.isWritable && addr !== wallet) plannedNonWalletWritable.add(addr);
+    }
+  }
+
+  const signedCore: Transaction["instructions"] = [];
+  let wrapperCount = 0;
+  for (const ix of tx.instructions) {
+    if (isSafeComputeBudgetIx(ix) || isSafeLighthouseIx(ix, wallet, plannedNonWalletWritable)) {
+      wrapperCount += 1;
+      continue;
+    }
+    signedCore.push(ix);
+  }
+
+  if (
+    wrapperCount > 6 ||
+    plannedCore.length === 0 ||
+    signedCore.length !== plannedCore.length ||
+    !signedCore.every((ix, i) => instructionsEqual(ix, plannedCore[i]!))
+  ) {
+    throw new Error("Wallet signature or transaction message did not match the approved plan.");
+  }
+
   return { signature: encodeBase58(tx.signature), bytes: bytes.toString("base64") };
 }
 

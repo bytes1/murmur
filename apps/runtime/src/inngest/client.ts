@@ -55,7 +55,7 @@ export type MarketCycleEventData = {
 
 export type OracleMarketScheduledData = {
   readonly marketId: string;
-  readonly stage: AppStage;
+  readonly stage?: AppStage;
   readonly observationAtUtc?: string;
   readonly tradingEndAtUtc?: string;
 };

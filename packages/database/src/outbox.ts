@@ -14,9 +14,11 @@ const FORBIDDEN_PAYLOAD_KEYS = [
 ];
 
 const PUBLIC_EVENT_FIELDS = new Set([
-  "status", "reason", "category", "providerId", "sourceEventId", "proposalId", "workflowId", "decisionId", "marketId", "title",
-  "outcome", "evidenceHash", "rulesHash", "direction", "actorClass", "yesPriceBps", "slot", "occurredAtUtc", "stage",
-  "challengeDeadline", "appealDeadline", "wallet", "beneficiary", "amountMicro", "instructionIndex", "innerInstructionIndex",
+  "status", "reason", "reasonCode", "category", "providerId", "sourceEventId", "sourceIdentifier", "proposalId", "workflowId", "decisionId", "marketId", "title",
+  "outcome", "expectedOutcome", "finalOutcome", "upstreamOutcome", "onchainStatus", "publicSummary", "summary", "anomalyCount", "challengeRecommended",
+  "evidenceHash", "reviewEvidenceHash", "rulesHash", "direction", "actorClass", "yesPriceBps", "slot", "occurredAtUtc", "stage",
+  "challengeDeadline", "appealDeadline", "wallet", "beneficiary", "amountMicro", "liquidityMicro", "collateralMicro", "bondDisposition", "reviewMode",
+  "instructionIndex", "innerInstructionIndex",
   "serviceRequestId", "serviceId", "buyerAgentId", "serviceProviderId", "concordiumTxHash", "asset", "amountAtomic", "decimals", "reportHash",
   "externalWallet", "submissionId",
 ]);

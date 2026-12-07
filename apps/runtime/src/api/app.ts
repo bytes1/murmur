@@ -31,6 +31,7 @@ import { createTradingAnalyticsApp, marketTradeTotals } from "../trading/analyti
 import type { TradingConfig } from "../trading/config";
 import { createTrustAndAdminRoutes } from "./trust-routes";
 import { readOracleState } from "./oracle-state";
+import { buildTribunalCasesPayload, buildTribunalCommunicationsPayload } from "./tribunal";
 import { createOracleApiRoutes, type OracleRuntimeService } from "../oracle";
 import { signedHeaders } from "../external/auth";
 
@@ -682,19 +683,35 @@ export function createRuntimeApp(params: {
   app.get("/api/tribunal/cases", async (c) => {
     const cursor = c.req.query("cursor");
     if (cursor && !/^[a-zA-Z0-9_-]{1,80}$/.test(cursor)) return c.json({ error: "Invalid case cursor." }, 400);
-    const rows = await db.prisma.market.findMany({ where: { ...publicMarketWhere(config.appStage), marketRecordPda: { not: null },
-      ...(cursor ? { id: { gt: cursor } } : {}) }, orderBy: { id: "asc" }, take: 7,
-      include: { proposal: { select: { canonicalRulesText: true, resolutionRulesJson: true, selectedMechanism: true } } } });
-    const cases = [];
-    for (let index = 0; index < Math.min(rows.length, 6); index += 3) {
-      cases.push(...await Promise.all(rows.slice(index, Math.min(index + 3, 6)).map(async (row) => {
-        const oracle = await readOracleState(serverRpc, row).catch(() => null);
-        return { id: row.id, title: row.title, category: row.category, status: oracle?.status ?? null,
-          proposedOutcome: oracle?.proposedOutcome ?? null, finalOutcome: oracle?.settlement === "VERIFIED" ? oracle.finalOutcome : null,
-          challengeDeadline: oracle?.challengeDeadline ?? null };
-      })));
+    const payload = await buildTribunalCasesPayload({
+      db,
+      rpc: serverRpc,
+      stage: config.appStage,
+      cursor: cursor || undefined,
+    });
+    return c.json(payload, 200, { "Cache-Control": "public, max-age=10" });
+  });
+
+  app.get("/api/tribunal/communications", async (c) => {
+    const limitParam = Number(c.req.query("limit") ?? 30);
+    const limit = Number.isFinite(limitParam) ? Math.max(5, Math.min(60, Math.floor(limitParam))) : 30;
+    const rawScope = c.req.query("scope") ?? "all";
+    const scope =
+      rawScope === "oracle" || rawScope === "pipeline" || rawScope === "trading"
+        ? rawScope
+        : "all";
+    const marketId = c.req.query("marketId");
+    if (marketId !== undefined && !/^[a-zA-Z0-9_-]{1,100}$/.test(marketId)) {
+      return c.json({ error: "Invalid market scope." }, 400);
     }
-    return c.json({ cases, nextCursor: rows.length > 6 ? rows[5]!.id : null }, 200, { "Cache-Control": "public, max-age=10" });
+    const payload = await buildTribunalCommunicationsPayload({
+      db,
+      stage: config.appStage,
+      limit,
+      scope,
+      marketId: marketId || undefined,
+    });
+    return c.json(payload, 200, { "Cache-Control": "public, max-age=6" });
   });
 
   app.get("/api/research/reports", async (c) => {

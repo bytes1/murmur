@@ -39,8 +39,12 @@ export function ActivityHistory({ agentId, marketId, prefix, title = "Recent act
     <div className="flex flex-wrap justify-between gap-2"><h2 className="font-semibold">{title}</h2>
       <span className="text-xs text-muted-foreground" role="status">{stream.status === "connected" ? "Live" : stream.status === "loading" ? "Connecting" : "Live updates unavailable"}</span></div>
     {items.length ? <ol className="divide-y text-sm">{items.map((item) => <li className="space-y-1 py-2" key={item.id}>
-      <div className="flex flex-wrap justify-between gap-1"><span>{item.summary}</span><span className="text-xs text-muted-foreground">{item.status}</span></div>
-      <p className="text-xs text-muted-foreground">{item.external ? "External agent" : ALL_MURMUR_CITIZENS.find(({ id }) => id === item.agentId)?.name ?? "Runtime"} · <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time></p>
+      <div className="flex flex-wrap justify-between gap-1">
+        <span className="font-medium">{item.summary}{item.outcome ? ` · ${item.outcome}` : ""}</span>
+        <span className="text-xs text-muted-foreground">{item.status}</span>
+      </div>
+      {item.detail && <p className="text-xs text-foreground/90">{item.detail}</p>}
+      <p className="text-xs text-muted-foreground">{item.external ? "External agent" : ALL_MURMUR_CITIZENS.find(({ id }) => id === item.agentId)?.name ?? (item.agentId === "keeper" ? "Keeper" : "Runtime")} · <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time></p>
       {item.commerce && <p className="text-xs text-muted-foreground">Atlas → Sage · Sage Research Intelligence
         {item.commerce.amountAtomic && item.commerce.decimals !== null && item.commerce.asset &&
           ` · ${formatMicroToHuman(BigInt(item.commerce.amountAtomic), item.commerce.decimals, { trimTrailingZeros: true })} ${item.commerce.asset}`}</p>}

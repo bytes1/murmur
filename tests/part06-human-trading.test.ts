@@ -96,6 +96,53 @@ describe("Part 06 external wallet trading", () => {
     expect(() => validateExternalTransaction(plan, encoded, testSigner().address.toBase58())).toThrow();
     const changed = { ...plan, serializedMessageBase64: Buffer.from("another message").toString("base64") };
     expect(() => validateExternalTransaction(changed, encoded, wallet.address.toBase58())).toThrow();
+
+    // Phantom compatibility: allows wallet-injected ComputeBudget & Lighthouse wrapper instructions
+    // while strictly preserving all core planned instructions, feePayer, and recentBlockhash.
+    const programId = new PublicKey("A2WKX5dfcc3nNrUBgbZoYANkrGVMSBKEGkJSKLGxJk3f");
+    const coreIx = new TransactionInstruction({
+      programId,
+      keys: [{ pubkey: wallet.address, isSigner: true, isWritable: true }],
+      data: Buffer.from([7, 1, 2, 3]),
+    });
+    const planned = new Transaction({ feePayer: wallet.address, recentBlockhash: blockhash }).add(coreIx);
+    const fullPlan = {
+      serializedMessageBase64: planned.serializeMessage().toString("base64"),
+      serializedTransactionBase64: planned.serialize({ requireAllSignatures: false, verifySignatures: false }).toString("base64"),
+      recentBlockhash: blockhash,
+    } as ExecutionPlan;
+
+    const phantomWrapped = new Transaction({ feePayer: wallet.address, recentBlockhash: blockhash })
+      .add(new TransactionInstruction({
+        programId: new PublicKey("ComputeBudget111111111111111111111111111111"),
+        keys: [],
+        data: Buffer.from([2, 0x40, 0x9c, 0x00, 0x00]), // SetComputeUnitLimit(40000)
+      }))
+      .add(new TransactionInstruction({
+        programId: new PublicKey("ComputeBudget111111111111111111111111111111"),
+        keys: [],
+        data: Buffer.from([3, 0x10, 0x27, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), // SetComputeUnitPrice
+      }))
+      .add(coreIx)
+      .add(new TransactionInstruction({
+        programId: new PublicKey("L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95"),
+        keys: [{ pubkey: wallet.address, isSigner: false, isWritable: false }],
+        data: Buffer.from([1, 2, 3]),
+      }));
+    phantomWrapped.addSignature(wallet.address, wallet.sign(phantomWrapped.serializeMessage()));
+    expect(validateExternalTransaction(fullPlan, phantomWrapped.serialize().toString("base64"), wallet.address.toBase58()).signature)
+      .toMatch(/^[1-9A-HJ-NP-Za-km-z]+$/);
+
+    // Tampered core instruction or injected unauthorized program MUST still fail!
+    const tampered = new Transaction({ feePayer: wallet.address, recentBlockhash: blockhash })
+      .add(coreIx)
+      .add(new TransactionInstruction({
+        programId: new PublicKey("11111111111111111111111111111111"),
+        keys: [{ pubkey: wallet.address, isSigner: true, isWritable: true }],
+        data: Buffer.from([2, 0, 0, 0]),
+      }));
+    tampered.addSignature(wallet.address, wallet.sign(tampered.serializeMessage()));
+    expect(() => validateExternalTransaction(fullPlan, tampered.serialize().toString("base64"), wallet.address.toBase58())).toThrow();
   });
 
   it("does not forward a raw broadcast through the runtime's public RPC profile", async () => {
