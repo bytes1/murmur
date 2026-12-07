@@ -7,13 +7,13 @@ import { getPublicEnv } from "@/lib/env";
 import { listenToActivity } from "@/features/activity/stream";
 
 export const tradingEnv = getPublicEnv();
-const runtime = tradingEnv.runtimeUrl.replace(/\/+$/, "");
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
 
 export async function tradingRequest<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const runtime = getPublicEnv().runtimeUrl.replace(/\/+$/, "");
   const timeout = AbortSignal.timeout(18_000);
   const response = await fetch(runtime + path, {
     method: body === undefined ? "GET" : "POST",

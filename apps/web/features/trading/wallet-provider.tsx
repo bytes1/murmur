@@ -9,6 +9,7 @@ import {
   confirmTransactionHttpOnly, decodeBase64ToBytes, encodeBase58, encodeBytesToBase64,
   HttpSolanaRpcClient, SOLANA_DEVNET_GENESIS_HASH, Transaction,
 } from "@murmur/solana/client";
+import { getPublicEnv } from "@/lib/env";
 import { ApiError, refreshTradingData, tradingEnv, tradingRequest, useTradingQuery, type WalletFunds } from "./market-data";
 
 const devnet = "solana:devnet" as const;
@@ -41,7 +42,14 @@ type WalletContextValue = {
   execute: (intent: Intent) => Promise<void>; recheck: () => Promise<void>;
 };
 const WalletContext = createContext<WalletContextValue | null>(null);
-const rpc = new HttpSolanaRpcClient({ endpoint: tradingEnv.solanaRpcUrl });
+let cachedRpc: { endpoint: string; client: HttpSolanaRpcClient } | null = null;
+function getRpc(): HttpSolanaRpcClient {
+  const endpoint = getPublicEnv().solanaRpcUrl;
+  if (!cachedRpc || cachedRpc.endpoint !== endpoint) {
+    cachedRpc = { endpoint, client: new HttpSolanaRpcClient({ endpoint }) };
+  }
+  return cachedRpc.client;
+}
 
 function connectFeature(wallet: StandardWallet) {
   return (wallet.features as Partial<StandardConnectFeature>)["standard:connect"];
@@ -198,6 +206,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     notify(wallet, { status: "confirming", signature, message: "Checking confirmation on Solana devnet…" });
     let result = "unknown";
     try {
+      const rpc = getRpc();
       if (lastValidBlockHeight !== null) {
         result = (await confirmTransactionHttpOnly({ rpc, signature, lastValidBlockHeight, policy: { maxTimeoutMs: 18_000 } })).status;
       } else {
@@ -262,7 +271,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     busyRef.current = true; setBusy(true);
     let pending: PendingSignature | null = null;
     try {
-      if (await rpc.getGenesisHash() !== SOLANA_DEVNET_GENESIS_HASH) throw new Error("The application RPC is not Solana devnet.");
+      if (await getRpc().getGenesisHash() !== SOLANA_DEVNET_GENESIS_HASH) throw new Error("The application RPC is not Solana devnet.");
       const assertConnected = () => {
         if (connectionRef.current?.wallet !== wallet || connectionRef.current.account.address !== address) throw new Error("The connected wallet changed. Start again with the current wallet.");
       };

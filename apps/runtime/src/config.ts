@@ -113,7 +113,14 @@ export function parseRuntimeConfig(
     );
   }
 
-  const appOrigin = (env.NEXT_PUBLIC_APP_URL?.trim() || "http://localhost:3000").replace(
+  const vercelHost =
+    env.VERCEL_PROJECT_PRODUCTION_URL?.trim() || env.VERCEL_URL?.trim();
+  const inferredOrigin = vercelHost
+    ? vercelHost.startsWith("http")
+      ? vercelHost
+      : `https://${vercelHost}`
+    : "http://localhost:3000";
+  const appOrigin = (env.NEXT_PUBLIC_APP_URL?.trim() || inferredOrigin).replace(
     /\/+$/,
     "",
   );
