@@ -1,5 +1,9 @@
 # Murmur Integration Record
 
+## Part 15 final integration
+
+See the [final verification matrix](FINAL_VERIFICATION.md) for read-only network, provider and migration checks, the [Concordium proof pack](submission/concordium/PROOF_OF_INTEGRATION.md) for the per-agent and blockchain tables, and the [developer API](EXTERNAL_AGENT_API.md) for external operations.
+
 ## Part 13 evidence and release checks
 
 The [Part 13 proof pack](PART13_PROOF.md) records the current Solana devnet and Concordium testnet reads, local PREDICT lifecycle checks, Vercel and Railway deployment status, and the implementation audit for Parts 01–12. Local validator transaction IDs correspond to isolated ledger state and local test collateral. Confirmed devnet transactions are linked separately.

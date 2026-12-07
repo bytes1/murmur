@@ -195,6 +195,51 @@ model CommerceRequestNonce {
   @@index([expiresAt])
 }
 
+model ExternalAgentProfile {
+  id               String   @id @default(cuid())
+  stage            String
+  wallet           String
+  registryTokenId  String
+  tokenAddress     String
+  concordiumOwner  String
+  cardUri          String
+  cardSha256       String
+  name             String
+  cardVersion      String
+  publicServices   Json
+  status           String
+  registeredAt     DateTime @db.Timestamptz(6)
+  firstVerifiedAt  DateTime @default(now()) @db.Timestamptz(6)
+  checkedAt        DateTime @db.Timestamptz(6)
+  registryBlock    String
+  submissions      ExternalAgentSubmission[]
+
+  @@unique([stage, wallet])
+  @@unique([stage, registryTokenId])
+  @@index([stage, checkedAt, id])
+}
+
+model ExternalAgentSubmission {
+  id              String   @id @default(cuid())
+  stage           String
+  controllerId    String
+  requestId       String
+  requestHash     String
+  kind            String
+  status          String
+  canonicalKey    String
+  sourceEventId   String?
+  marketId        String?
+  document        Json
+  createdAt       DateTime @default(now()) @db.Timestamptz(6)
+  controller      ExternalAgentProfile @relation(fields: [controllerId], references: [id], onDelete: Restrict)
+
+  @@unique([controllerId, kind, requestId])
+  @@unique([stage, kind, canonicalKey])
+  @@index([stage, createdAt, id])
+  @@index([marketId, createdAt])
+}
+
 model Market {
   id                String          @id @default(cuid())
   proposalId        String          @unique

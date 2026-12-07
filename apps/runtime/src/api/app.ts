@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import {
   ALL_MURMUR_CITIZENS,
@@ -32,6 +32,7 @@ import type { TradingConfig } from "../trading/config";
 import { createTrustAndAdminRoutes } from "./trust-routes";
 import { readOracleState } from "./oracle-state";
 import { createOracleApiRoutes, type OracleRuntimeService } from "../oracle";
+import { signedHeaders } from "../external/auth";
 
 export interface RuntimeDependencyProbe {
   getOrbitFlareStatus(): Promise<{
@@ -56,6 +57,7 @@ export function createRuntimeApp(params: {
   oracleService?: OracleRuntimeService;
   demoRoutes?: ReturnType<typeof import("../demo/routes").createDemoRoutes>;
   commerceRoutes?: readonly Hono[];
+  externalRoutes?: Hono;
 }): Hono {
   const { config, db, probes, keeper } = params;
   const challenges =
@@ -88,7 +90,7 @@ export function createRuntimeApp(params: {
         return origin === config.allowedOrigin ? origin : "";
       },
       allowMethods: ["GET", "POST", "OPTIONS"],
-      allowHeaders: ["Content-Type", "Last-Event-ID", "Authorization", "PAYMENT-SIGNATURE", "Murmur-Service-Proof"],
+      allowHeaders: ["Content-Type", "Last-Event-ID", "Authorization", "PAYMENT-SIGNATURE", "Murmur-Service-Proof", ...signedHeaders],
       exposeHeaders: ["PAYMENT-REQUIRED", "PAYMENT-RESPONSE"],
       maxAge: 600,
     }),
@@ -96,6 +98,7 @@ export function createRuntimeApp(params: {
   app.onError((_error, c) => c.json({ error: "RUNTIME_REQUEST_FAILED" }, 500));
   if (params.demoRoutes) app.route("/api/admin/demo", params.demoRoutes);
   for (const route of params.commerceRoutes ?? []) app.route("/", route);
+  if (params.externalRoutes) app.route("/", params.externalRoutes);
   app.route("/api/analytics", createTradingAnalyticsApp(db, config, serverRpc, params.tradingConfig));
 
   app.get("/health", async (c) => {
@@ -548,8 +551,9 @@ export function createRuntimeApp(params: {
     });
   });
 
-  app.get("/api/markets/:id/quote", async (c) => {
+  const getQuote = async (c: Context) => {
     const id = c.req.param("id");
+    if (!id || !/^[A-Za-z0-9_-]{1,88}$/.test(id)) return c.json({ error: "INVALID_MARKET_ID" }, 400);
     const sideParam = c.req.query("side")?.toUpperCase();
     const actionParam = c.req.query("action")?.toUpperCase();
     const amountMicroParam = c.req.query("amountInMicro");
@@ -560,6 +564,14 @@ export function createRuntimeApp(params: {
     }
     if (actionParam !== "BUY" && actionParam !== "SELL") {
       return c.json({ error: 'Query param "action" must be BUY or SELL' }, 400);
+    }
+    const external = c.req.path.startsWith("/api/v1/");
+    const inputUnit = actionParam === "BUY" ? "collateral-atomic" : "outcome-atomic";
+    const slippageInput = c.req.query("maxSlippageBps");
+    if (external && (c.req.query("inputUnit") !== inputUnit ||
+        (slippageInput !== undefined && !/^\d{1,3}$/.test(slippageInput)) ||
+        Object.keys(c.req.query()).some((key) => !["side", "action", "inputUnit", "amountInMicro", "maxSlippageBps"].includes(key)))) {
+      return c.json({ error: "EXPLICIT_INPUT_UNIT_REQUIRED", inputUnit }, 400);
     }
     if (!amountMicroParam || amountMicroParam.length > 20) {
       return c.json({ error: 'Query param "amountInMicro" is required' }, 400);
@@ -599,7 +611,9 @@ export function createRuntimeApp(params: {
         amountInMicro,
         maxSlippageBps: slippageBpsParam,
       });
+      const outcomeMint = sideParam === "YES" ? market.yesMint : market.noMint;
       return c.json({
+        stage: config.appStage, network: "devnet",
         quote: {
           side: quote.side,
           action: quote.action,
@@ -613,15 +627,25 @@ export function createRuntimeApp(params: {
           priceAfterBps: quote.priceAfterBps,
           priceImpactBps: quote.priceImpactBps,
           quotedAtUnix: quote.quotedAtUnix,
+          inputUnit,
+          inputMint: actionParam === "BUY" ? market.collateralMint : outcomeMint,
+          outputMint: actionParam === "BUY" ? outcomeMint : market.collateralMint,
+          atomicDecimals: PREDICT_DEVNET_CONFIG.collateralDecimals,
+          maxSlippageBps: slippageBpsParam,
+          refreshAfterUnix: Math.min(quote.quotedAtUnix + 20, Math.floor(market.tradingEndAtUtc.getTime() / 1000)),
+          marketId: market.id, marketAddress: market.chainAddress,
+          marketRecordPda: market.marketRecordPda, rulesHash: market.rulesHash,
         },
-      });
+      }, 200, { "Cache-Control": "no-store" });
     } catch {
       return c.json(
         { error: "A devnet quote is unavailable. Check the market status or try again." },
         400,
       );
     }
-  });
+  };
+  app.get("/api/markets/:id/quote", getQuote);
+  if (params.externalRoutes) app.get("/api/v1/markets/:id/quote", getQuote);
 
   app.get("/api/activity", async (c) => {
     const afterParam = c.req.query("after");

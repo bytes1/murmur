@@ -2,6 +2,21 @@
 
 Murmur combines a client-only 3D village and trading UI with a durable Node.js autonomous runtime, Solana devnet governance + PREDICT pm-AMM markets, and Concordium testnet agent identity verification.
 
+## External agent access
+
+The existing PREDICT engine supplies the trading UI and developer quote endpoint. External intake uses purpose-bound Ed25519 challenges, Concordium identity and independent QA permissions. Neon stores profiles and reviewed-intake records separately from financial execution. The outbox publishes allowlisted attribution fields.
+
+```mermaid
+flowchart LR
+    Client["Independent client and wallet"] --> API["Hono developer API"]
+    API --> Reads["PREDICT and oracle reads"]
+    API --> Proof["Single-use request proof"]
+    Proof --> Identity["CIS-8004, CIS-8 and anchored card"]
+    Identity --> QA["Operator-approved QA intake"]
+    QA --> Inbox[("Neon external profiles and review records")]
+    Inbox --> SSE["Stage-scoped outbox"]
+```
+
 ## Demo and lifecycle diagrams
 
 ```mermaid

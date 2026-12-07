@@ -19,6 +19,7 @@ import { createVerificationChallengeService } from "./agents/challenges";
 import { registerTrustVerificationJobs } from "./agents/jobs";
 import { createKeeper } from "./agents/keeper";
 import { createRuntimeApp } from "./api/app";
+import { createExternalApi } from "./external/api";
 import { createCommerceChain } from "./commerce/concordium";
 import { CommerceError, parseCommerceConfig } from "./commerce/config";
 import { createCommerceIdentity } from "./commerce/identity";
@@ -255,6 +256,16 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
 
   let cachedChainProbe = chainProbe;
   let lastChainProbeAt = Date.now();
+  const externalDependencies = { db, runtime: config, workflow: workflowConfig, registry: keeper.registry };
+  const externalRoutes = (() => {
+    try {
+      return createExternalApi({ ...externalDependencies, env: mergedEnv, bootLocked: () => bootAssertion.mode === "mismatch_locked" });
+    } catch {
+      console.warn("[@murmur/runtime] External submission configuration rejected");
+      return createExternalApi({ ...externalDependencies, env: { EXTERNAL_API_ORIGIN: `http://localhost:${config.port}` },
+        bootLocked: () => true });
+    }
+  })();
 
   const app = createRuntimeApp({
     config,
@@ -265,6 +276,7 @@ export async function startRuntimeServer(opts: { repoRoot?: string } = {}) {
     scheduler,
     oracleService,
     commerceRoutes: [commerce.routes, commerceReads.app],
+    externalRoutes,
     demoRoutes: demo ? createDemoRoutes({ controller: demo, origin: config.allowedOrigin, secret: keeper.config.adminSecret }) : undefined,
     probes: {
       async getOrbitFlareStatus() {

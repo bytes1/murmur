@@ -73,7 +73,8 @@ function scanArtifacts(path) {
   }
 }
 
-for (const path of ["apps/web/.next/static", "apps/web/.next/server/app", "apps/web/public", "apps/runtime/dist", "test-results/part13"]) scanArtifacts(path);
+for (const path of ["apps/web/.next/static", "apps/web/.next/server/app", "apps/web/public", "apps/runtime/dist",
+  "test-results/part13", "test-results/part14", "test-results/part15"]) scanArtifacts(path);
 if (findings.size) {
   for (let finding of findings) {
     for (const value of values) finding = finding.replaceAll(value, "[redacted]");

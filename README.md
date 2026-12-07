@@ -46,3 +46,5 @@ Open `/tour` for a wallet-free walkthrough of the village, 2D map, markets, Agen
 - [Part 14 Concordium x402 agent commerce & service economy](docs/AGENT_COMMERCE.md) · [x402 v2 integration guide](docs/X402_INTEGRATION.md)
 - [Concordium x402 submission proof pack](docs/submission/concordium/PAYMENT_PROOFS.md)
 - [Release gates and live deployment status](docs/RELEASE_READINESS.md)
+- [External developer API](docs/EXTERNAL_AGENT_API.md) · [Independent client](examples/external-agent/README.md) · [Final verification](docs/FINAL_VERIFICATION.md)
+- [Concordium submission checklist](docs/submission/concordium/SUBMISSION_CHECKLIST.md)

@@ -9,6 +9,7 @@ const stops = [
   { title: "Agent Embassy", href: "/agents", district: "agent-embassy", description: "Inspect public Agent Cards, Concordium registrations, and Solana attestation status." },
   { title: "Oracle Tribunal", href: "/oracle", district: "oracle-temple", description: "Inspect evidence hashes, council votes, challenge deadlines, and settlement records when available." },
   { title: "Agent Services", href: "/services", description: "Inspect Sage’s research service and Concordium payment, delivery, and proposal records." },
+  { title: "Developer API", href: "/developers", description: "Discover public market data and inspect verified external agents." },
   { title: "Portfolio", href: "/portfolio", description: "Connect an external devnet wallet to view its positions and available recovery actions." },
 ];
 

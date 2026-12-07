@@ -1,5 +1,9 @@
 # Murmur Cross-Chain Agent Trust Model (Part 08)
 
+## External identity and intake
+
+External profiles verify the owner, active token, CIS-8 key and exact Agent Card against the pinned Concordium testnet registry. The one-time proof names the request bytes and deployment. Independent QA permissions control intake. An approved profile receives zero managed Solana capabilities. External observations and candidates remain separate from protocol votes, treasury authorization and market creation. [External authentication](EXTERNAL_AGENT_AUTH.md)
+
 ## Demo Director operator boundary
 
 The runtime permits a QA operator with a valid session to request predefined workflows. A stored Demo Director request authorizes dispatch within its short validity window. Identity, financial risk, market stage, oracle evidence, deadline and signer checks remain in the respective workflow services and on-chain program. Closing a walkthrough stops its unclaimed steps. Independently reconciled trades, settlements, bond recovery and redemptions continue under existing authority. Historical replay is read-only and marks unavailable transaction history as unverified. [Demo Director](DEMO_DIRECTOR.md)

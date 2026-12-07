@@ -75,7 +75,7 @@ function normalizeDomain(originOrHost: string): string {
   }
 }
 
-function parseWalletPublicKey(wallet: string): PublicKey {
+export function parseWalletPublicKey(wallet: string): PublicKey {
   try {
     const pubkey = new PublicKey(wallet.trim());
     if (pubkey.toBase58() !== wallet.trim()) {
@@ -87,7 +87,7 @@ function parseWalletPublicKey(wallet: string): PublicKey {
   }
 }
 
-function decodeSignatureBytes(raw: string): Uint8Array {
+export function decodeSignatureBytes(raw: string): Uint8Array {
   const trimmed = raw.trim();
   if (/^[0-9a-fA-F]{128}$/.test(trimmed)) {
     return Buffer.from(trimmed, "hex");
@@ -192,6 +192,9 @@ export function createVerificationChallengeService(deps: {
     });
     if (!record) {
       throw new TrustFault("CHALLENGE_NOT_FOUND");
+    }
+    if (!(ALLOWED_CHALLENGE_OPERATIONS as readonly string[]).includes(record.operation)) {
+      throw new TrustFault("UNSUPPORTED_CHALLENGE_OPERATION");
     }
     if (record.consumedAt !== null) {
       throw new TrustFault("CHALLENGE_ALREADY_CONSUMED");

@@ -40,6 +40,7 @@ type Snapshot = {
   stage: string; autonomousExecution: boolean; boot: string;
   infrastructure: unknown; blockchain: unknown; agents: unknown; releaseReadiness: unknown;
   checkpoints: unknown; tasks: unknown;
+  externalReview?: unknown;
   commerce?: { sources: { id: string; title: string; observationAtUtc: string }[]; service?: { qaPurchasesEnabled?: boolean } } | null;
   markets: { id: string; title: string; onchainStatus: string; observationAtUtc: string }[] | null;
 };
@@ -361,6 +362,7 @@ export function DemoDirector() {
             <Details title="Index checkpoints" value={snapshot.checkpoints} />
             <Details title="Release gates" value={snapshot.releaseReadiness} />
             <Details title="Concordium commerce, quotes and deliveries" value={snapshot.commerce} />
+            <Details title="External proposal and evidence review" value={snapshot.externalReview} />
           </div>
         </> : <p className="text-sm text-muted-foreground">Waiting for runtime data.</p>}
       </section>

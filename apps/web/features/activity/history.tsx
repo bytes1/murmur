@@ -13,6 +13,7 @@ export function ActivityLinks({ item }: { item: Activity }) {
     {item.marketId && item.type.startsWith("oracle.") && <Link href={`/oracle/${item.marketId}`}>Case</Link>}
     {item.txSignature && <a href={explorer(`tx/${item.txSignature}`)} target="_blank" rel="noreferrer">Transaction</a>}
     {item.evidenceHash && <Link href={`/oracle/evidence/${item.evidenceHash}`}>Evidence</Link>}
+    {item.external && <Link href={`/agents/external/${item.external.wallet}`}>External agent profile</Link>}
     {item.commerce && <Link href={`/services/${item.commerce.requestId}`}>Inspect payment</Link>}
     {item.commerce?.buyer && <Link href={`/agents#agent-${item.commerce.buyer}`}>View buyer</Link>}
     {item.commerce?.provider && <Link href={`/agents#agent-${item.commerce.provider}`}>View provider</Link>}
@@ -39,7 +40,7 @@ export function ActivityHistory({ agentId, marketId, prefix, title = "Recent act
       <span className="text-xs text-muted-foreground" role="status">{stream.status === "connected" ? "Live" : stream.status === "loading" ? "Connecting" : "Live updates unavailable"}</span></div>
     {items.length ? <ol className="divide-y text-sm">{items.map((item) => <li className="space-y-1 py-2" key={item.id}>
       <div className="flex flex-wrap justify-between gap-1"><span>{item.summary}</span><span className="text-xs text-muted-foreground">{item.status}</span></div>
-      <p className="text-xs text-muted-foreground">{ALL_MURMUR_CITIZENS.find(({ id }) => id === item.agentId)?.name ?? "Runtime"} · <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time></p>
+      <p className="text-xs text-muted-foreground">{item.external ? "External agent" : ALL_MURMUR_CITIZENS.find(({ id }) => id === item.agentId)?.name ?? "Runtime"} · <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time></p>
       {item.commerce && <p className="text-xs text-muted-foreground">Atlas → Sage · Sage Research Intelligence
         {item.commerce.amountAtomic && item.commerce.decimals !== null && item.commerce.asset &&
           ` · ${formatMicroToHuman(BigInt(item.commerce.amountAtomic), item.commerce.decimals, { trimTrailingZeros: true })} ${item.commerce.asset}`}</p>}

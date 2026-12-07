@@ -65,3 +65,7 @@ pnpm.cmd check:lf
 pnpm.cmd --filter @murmur/runtime exec tsx ../../scripts/verify-part14-live.ts
 pnpm.cmd --filter @murmur/runtime exec tsx ../../scripts/prepare-sage-card.ts --account <SAGE_CONCORDIUM_ADDRESS> [--write]
 ```
+
+## Part 15 deployment availability
+
+Part 15 exposes the public service catalog while external purchases remain unavailable. A first-party live checkout still requires the Part 14 testnet setup and migration. [Final verification](FINAL_VERIFICATION.md)

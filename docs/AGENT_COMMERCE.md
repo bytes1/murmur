@@ -1,5 +1,7 @@
 # Murmur Agent Commerce & Service Economy (Part 14)
 
+The Part 15 discovery manifest lists Sage's catalog and explicitly marks external checkout unavailable. The first-party Atlas workflow retains its identity, sponsor, and payment configuration gates. [Developer API](EXTERNAL_AGENT_API.md)
+
 Murmur implements a Concordium TestNet x402 v2 agent-to-agent service economy where **Atlas** purchases verified research from **Sage** and consumes that purchased report inside the existing Part 07 autonomous market creation pipeline. Concordium service payments and Solana prediction market execution remain separate blockchain operations with separate accounts, keys, and ledgers.
 
 ## 1. Economic Roles & Least-Privilege Separation

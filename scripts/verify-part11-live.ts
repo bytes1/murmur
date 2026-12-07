@@ -19,8 +19,10 @@ import {
   HttpSolanaRpcClient,
   MURMUR_PROGRAM_ID,
   PREDICT_DEVNET_CONFIG,
+  PublicKey,
   SOLANA_DEVNET_GENESIS_HASH,
 } from "@murmur/solana/client";
+import { createAttestations } from "../apps/runtime/src/agents/attestations";
 import { runBootIntegrityCheck } from "../apps/runtime/src/agents/boot-assertions";
 import { createKeeper } from "../apps/runtime/src/agents/keeper";
 import { loadLocalEnvFallback, parseRuntimeConfig } from "../apps/runtime/src/config";
@@ -124,6 +126,23 @@ async function main() {
     });
     const keeper = createKeeper({ db, runtime, boot, env, rpc });
     const citizens = await keeper.listPublicCitizens();
+    let attestationAudit;
+    if (process.argv.includes("--audit-attestations")) {
+      const attestations = createAttestations({ db, rpc, signer: null, ttl: 0, renewal: 0, forbiddenSigners: [] });
+      attestationAudit = await Promise.all(citizens.flatMap((citizen) => {
+        if (!citizen.capability || !citizen.solanaPublicKey) return [];
+        return [attestations.read(new PublicKey(citizen.solanaPublicKey)).then(({ address, now, state }) => ({
+          id: citizen.id,
+          wallet: citizen.solanaPublicKey,
+          address: address.toBase58(),
+          assignedCapability: citizen.capability,
+          status: !state ? "ABSENT" : !state.active ? "REVOKED" : state.expiresAt <= BigInt(now) ? "EXPIRED" : "ACTIVE",
+          onchainCapabilityMask: state?.capabilityMask ?? null,
+          expiresAtUtc: state ? new Date(Number(state.expiresAt) * 1000).toISOString() : null,
+          executionEligible: citizen.trust.dimensions.executionEligible,
+        }))];
+      }));
+    }
     const oracles = citizens
       .filter((c) => c.capability === "VOTE")
       .map((c) => ({
@@ -167,6 +186,7 @@ async function main() {
             pythHermesKeyConfigured: Boolean(env.PYTH_API_KEY?.trim()),
           },
           oracleCouncilTrust: oracles,
+          attestationAudit,
           releaseReadiness: readiness,
         },
         null,

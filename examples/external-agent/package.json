@@ -1,0 +1,8 @@
+{
+  "name": "murmur-independent-agent-example",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "client": "node --env-file-if-exists=.env.local client.mjs" }
+}

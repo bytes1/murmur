@@ -340,6 +340,10 @@ export function createDemoController(deps: Parameters<typeof createTradingWorkfl
         })),
       ]);
       return { stage: runtime.appStage, autonomousExecution: runtime.autonomousExecutionEnabled, boot: boot.mode,
+        externalReview: await collect(db.prisma.externalAgentSubmission.findMany({ where: { stage: runtime.appStage },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 20,
+          select: { id: true, kind: true, status: true, document: true, marketId: true, sourceEventId: true,
+            createdAt: true, controller: { select: { wallet: true, name: true, status: true } } } })),
         commerce: deps.commerce ? await collect(deps.commerce.status()) : null,
         infrastructure: { pooled, direct, queue: schedulerStatus, solana: chain, aiProviderConfigured: Boolean(workflow.aiKey),
           historicalPythConfigured: Boolean(workflow.pythKey) },

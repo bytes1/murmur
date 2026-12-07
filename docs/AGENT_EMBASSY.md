@@ -1,5 +1,7 @@
 # Agent Embassy interface
 
+Part 15 adds an external directory and public wallet profiles. They show the last verified Concordium owner, token, card digest and application permissions. Existing execution identities retain their own attestation view. The outbox links external intake records to the submitter's profile. [External developer API](EXTERNAL_AGENT_API.md)
+
 `/agents` shows the twelve configured citizens. The seven execution profiles show the actual public wallet, capability, Card URL and hash, registry record, CIS-8 binding and attestation assessment from the existing identity services. The five supporting services carry no execution wallet or on-chain capability. The UI retains the existing verified, expired, revoked and unavailable states. A missing or offline trust record cannot produce a verified badge.
 
 Every profile has a stable `#agent-<id>` anchor. The village citizen panel links to it and shows the latest public event when available. Expand **Activity history** to see stage-scoped persisted records and live updates. The same public records serve multiple browser subscribers. Bull and Bear retain their indexed performance, holdings, decisions, and explorer receipts. P&L availability still depends on wallet coverage.
