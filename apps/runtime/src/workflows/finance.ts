@@ -34,14 +34,16 @@ const agentRoles = [
 
 export function checkAutonomousReadiness(input: {
   runtimeStage: AppStage; stage: AppStage; enabled: boolean; bootReady: boolean; releaseGates: ReleaseReadinessGates;
+  authorizedQaJob?: boolean;
 }) {
   const decision = evaluateStagePolicy({ frontendStage: input.stage, runtimeStage: input.runtimeStage,
-    autonomousExecutionEnabled: input.enabled, incidentRollbackActive: !input.bootReady, releaseGates: input.releaseGates });
+    autonomousExecutionEnabled: input.enabled, incidentRollbackActive: !input.bootReady, releaseGates: input.releaseGates,
+    authorizedQaJob: input.authorizedQaJob });
   if (decision.stageMismatch) throw new WorkflowBlocked("STAGE_MISMATCH");
   if (!input.enabled) throw new WorkflowBlocked("AUTONOMOUS_EXECUTION_DISABLED");
   if (!input.bootReady) throw new WorkflowBlocked("BOOT_INTEGRITY_LOCKED");
   if (!decision.releaseReadinessPassed) throw new WorkflowBlocked("TRUST_AND_SETTLEMENT_GATES_PENDING");
-  if (!decision.canRunAutonomousExecution) throw new WorkflowBlocked("STAGE_DISALLOWS_SCHEDULED_EXECUTION");
+  if (!decision.canRunAutonomousExecution && !decision.canRunAuthorizedQaJob) throw new WorkflowBlocked("STAGE_DISALLOWS_SCHEDULED_EXECUTION");
 }
 
 function keys(proposalId: string, canonicalKey: string) {
@@ -67,8 +69,10 @@ export function createFinancialWorkflow(input: {
   rpc?: HttpSolanaRpcClient;
   keeper: TrustProvider;
   releaseGates?: () => ReleaseReadinessGates;
+  authorizedQaJob?: boolean;
 }) : FinancialWorkflow {
   const { db, config, runtime, boot, keeper } = input;
+  const authorizedQaJob = Boolean(input.authorizedQaJob);
   const rpc = input.rpc ?? new HttpSolanaRpcClient({ endpoint: runtime.orbitflareRpcUrl });
   // Future trust and settlement parts must supply validated release evidence through the central policy.
   const releaseGates = input.releaseGates ?? (() => DEFAULT_RELEASE_GATES);
@@ -76,7 +80,7 @@ export function createFinancialWorkflow(input: {
 
   async function checkTrust(stage: AppStage) {
     checkAutonomousReadiness({ stage, runtimeStage: runtime.appStage, enabled: runtime.autonomousExecutionEnabled,
-      bootReady: boot.mode === "verified_ready" && boot.signingEnabled, releaseGates: releaseGates() });
+      bootReady: boot.mode === "verified_ready" && boot.signingEnabled, releaseGates: releaseGates(), authorizedQaJob });
     if (await rpc.getGenesisHash() !== SOLANA_DEVNET_GENESIS_HASH) throw new WorkflowBlocked("DEVNET_REQUIRED");
     const [protocol] = deriveProtocolConfigPda();
     const [{ value: program }, { value: configuration }, records] = await Promise.all([

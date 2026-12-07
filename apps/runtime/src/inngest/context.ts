@@ -141,6 +141,7 @@ export async function withInngestContext<T>(
       rpc,
       keeper,
       releaseGates: () => releaseGates,
+      authorizedQaJob: qaSingleRunAuthorized,
     });
 
     const model = createResearchModel(workflowConfig);
