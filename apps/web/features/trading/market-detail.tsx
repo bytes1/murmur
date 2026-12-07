@@ -39,19 +39,59 @@ export function MarketDetail({ id, initialTrade }: { id: string; initialTrade?: 
         {data.error && <MarketEmptyState title="Market unavailable"><p>{data.error}</p><Button variant="outline" size="sm" className="mt-2" onClick={data.retry}>Retry</Button></MarketEmptyState>}
         {market && <>
           <header className="rounded-md border bg-trading-surface p-3.5">
-            <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-              <span>{categoryLabel(market.category)}</span><span>{market.mechanism === "AMM" ? "PREDICT pm-AMM" : market.mechanism}</span>
-              <span>{outcome ? `Resolved ${outcome}` : oracleStatus ?? (closed ? "Awaiting resolution" : "Open")}</span>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span>{categoryLabel(market.category)}</span>
+              <span>{market.mechanism === "AMM" ? "PREDICT pm-AMM" : market.mechanism}</span>
+              <span
+                className={
+                  outcome === "YES"
+                    ? "rounded border border-trading-yes/40 bg-trading-yes/12 px-2 py-0.5 font-mono text-[11px] font-semibold text-trading-yes"
+                    : outcome === "NO"
+                      ? "rounded border border-trading-no/40 bg-trading-no/12 px-2 py-0.5 font-mono text-[11px] font-semibold text-trading-no"
+                      : closed
+                        ? "rounded border border-trading-warn/40 bg-trading-warn/12 px-2 py-0.5 font-mono text-[11px] font-semibold text-trading-warn"
+                        : "rounded border border-trading-yes/30 bg-trading-yes/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-trading-yes"
+                }
+              >
+                {outcome
+                  ? `Resolved · ${outcome}`
+                  : closed
+                    ? oracleStatus
+                      ? `Closed · ${oracleStatus}`
+                      : "Closed · Awaiting resolution"
+                    : "Active"}
+              </span>
               {market.stage === "qa" && <span className="text-trading-warn">QA</span>}
             </div>
-            <h1 className="mt-1 text-xl leading-snug font-semibold sm:text-2xl">{market.title}</h1>
+            <h1 className="mt-1.5 text-xl leading-snug font-semibold sm:text-2xl">{market.title}</h1>
             <p className="mt-1 text-sm text-muted-foreground">{market.description}</p>
             <div className="mt-3 flex flex-wrap gap-2">
-              {(["YES", "NO"] as const).map((side) => <Button key={side} variant="outline" disabled={closed}
-                className={side === "YES" ? "bg-trading-yes/10 text-trading-yes hover:bg-trading-yes/18" : "bg-trading-no/10 text-trading-no hover:bg-trading-no/18"}
-                onClick={() => setSelection({ id: market.id, title: market.title, side })}>
-                {side} {percent(side === "YES" ? market.live?.yesPriceBps ?? lastSnapshot?.yesPriceBps : market.live?.noPriceBps ?? lastSnapshot?.noPriceBps)}
-              </Button>)}
+              {(["YES", "NO"] as const).map((side) => {
+                const isWinner = outcome === side;
+                const isLoser = outcome !== null && outcome !== side;
+                return (
+                  <Button
+                    key={side}
+                    variant="outline"
+                    disabled={closed}
+                    className={
+                      isWinner
+                        ? side === "YES"
+                          ? "border-trading-yes/60 bg-trading-yes/20 font-semibold text-trading-yes disabled:opacity-100"
+                          : "border-trading-no/60 bg-trading-no/20 font-semibold text-trading-no disabled:opacity-100"
+                        : isLoser
+                          ? "border-border bg-secondary/40 text-muted-foreground disabled:opacity-60"
+                          : side === "YES"
+                            ? "bg-trading-yes/10 text-trading-yes hover:bg-trading-yes/18"
+                            : "bg-trading-no/10 text-trading-no hover:bg-trading-no/18"
+                    }
+                    onClick={() => setSelection({ id: market.id, title: market.title, side })}
+                  >
+                    {side} {isWinner ? "WON · " : ""}
+                    {percent(side === "YES" ? market.live?.yesPriceBps ?? lastSnapshot?.yesPriceBps : market.live?.noPriceBps ?? lastSnapshot?.noPriceBps)}
+                  </Button>
+                );
+              })}
             </div>
             {!market.live && <p className="mt-2 text-xs text-trading-warn">Live devnet state is unavailable{lastSnapshot ? ". Showing the last verified prices." : "."}</p>}
           </header>

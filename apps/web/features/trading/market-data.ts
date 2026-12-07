@@ -130,6 +130,47 @@ export type MarketOverview = {
   proposal: { sourceEventId: string | null; sourceEvent?: { title: string } | null; description: string; selectedMechanism: string; proposerAgent: Creator };
   snapshot: PriceSample | null;
 };
+
+export function marketWinningOutcome(market: { winningSide: number }): OutcomeSide | null {
+  return market.winningSide === 1 ? "YES" : market.winningSide === 2 ? "NO" : null;
+}
+
+export function isMarketResolved(market: { onchainStatus: string; winningSide: number }): boolean {
+  return market.winningSide === 1 || market.winningSide === 2 || market.onchainStatus === "SETTLED";
+}
+
+export function isMarketActive(
+  market: { onchainStatus: string; winningSide: number; tradingEndAtUtc: string },
+  now: number,
+): boolean {
+  if (isMarketResolved(market) || market.onchainStatus !== "OPEN") return false;
+  return now === 0 || Date.parse(market.tradingEndAtUtc) > now;
+}
+
+export function isMarketEndingSoon(
+  market: { onchainStatus: string; winningSide: number; tradingEndAtUtc: string },
+  now: number,
+): boolean {
+  return now > 0 && isMarketActive(market, now) && Date.parse(market.tradingEndAtUtc) - now <= 24 * 60 * 60 * 1000;
+}
+
+export function isMarketSettling(
+  market: { onchainStatus: string; winningSide: number; tradingEndAtUtc: string },
+  now: number,
+): boolean {
+  return !isMarketResolved(market) && !isMarketActive(market, now);
+}
+
+export function visibleInCategory(
+  market: { category: string; title: string; proposal: { description: string } },
+  category: string,
+): boolean {
+  if (category === "trending") return true;
+  if (category === "economics") {
+    return market.category === "politics" && /\b(economy|economic|inflation|gdp|rates|unemployment|cpi)\b/i.test(`${market.title} ${market.proposal.description}`);
+  }
+  return market.category === category;
+}
 export type MarketDetail = Omit<MarketOverview, "proposal" | "snapshot"> & {
   sourceEvent?: { providerId: string; title: string } | null;
   initialPrice?: { yesPriceBps: number; noPriceBps: number } | null;
