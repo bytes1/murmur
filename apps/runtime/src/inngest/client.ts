@@ -34,7 +34,7 @@ export const MARKET_CATEGORY_SCHEDULES = Object.freeze({
 } as const);
 
 export const ORACLE_SWEEP_CRON = "TZ=UTC 0 */2 * * *" as const;
-export const TRUST_REFRESH_CRON = "TZ=UTC */10 * * * *" as const;
+export const TRUST_REFRESH_CRON = "TZ=UTC 0 */7 * * *" as const;
 export const DEFAULT_SLOT_EXPIRY_MINUTES = 45;
 
 export const INNGEST_JOB_NAMES = Object.freeze({

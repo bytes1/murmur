@@ -105,20 +105,21 @@ function seconds(
 
 export function parseTrustConfig(env: Record<string, string | undefined>) {
   const { owner } = readConcordiumConfig(env);
-  const ttl = seconds(env, "AGENT_ATTESTATION_TTL_SECONDS", 1800, 120, 3600);
+  const ttl = seconds(env, "AGENT_ATTESTATION_TTL_SECONDS", 57_600, 120, 172_800);
+  const defaultRenewal = Math.max(30, Math.min(32_400, Math.floor(ttl / 2)));
   const renewal = seconds(
     env,
     "AGENT_ATTESTATION_REFRESH_SECONDS",
-    600,
+    defaultRenewal,
     30,
     ttl - 30,
   );
   const maxAge = seconds(
     env,
     "AGENT_VERIFICATION_MAX_AGE_SECONDS",
-    900,
+    32_400,
     60,
-    900,
+    86_400,
   );
   return {
     owner,
