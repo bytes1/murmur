@@ -34,6 +34,7 @@ import { ActivityPanel } from "./ActivityPanel";
 import { BuildingInteraction } from "./BuildingInteraction";
 import { CitizenProfilePanel } from "./CitizenProfilePanel";
 import { Minimap } from "./Minimap";
+import { VillageWorkflowPanel } from "./VillageWorkflowPanel";
 import { VillageMarketBoard } from "./VillageMarketBoard";
 
 interface VillageHUDProps {
@@ -136,6 +137,9 @@ export function VillageHUD({ runtimeData, containerRef }: VillageHUDProps) {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [minimapOpenMobile, setMinimapOpenMobile] = useState(false);
   const [marketBoardOpen, setMarketBoardOpen] = useState(false);
+  const workflowPanelOpen = useVillageStore((s) => s.workflowPanelOpen);
+  const setWorkflowPanelOpen = useVillageStore((s) => s.setWorkflowPanelOpen);
+  const liveMoments = useVillageStore((s) => s.liveMoments);
 
   const isOverviewZoom =
     playerPose.cameraDistance >
@@ -254,10 +258,14 @@ export function VillageHUD({ runtimeData, containerRef }: VillageHUDProps) {
         {/* Top-Right HUD Controls */}
         <div className="pointer-events-auto flex shrink-0 flex-wrap items-center justify-end gap-1 sm:gap-1.5">
           {followedCitizenId && <Button variant="outline" size="xs" onClick={() => { stopFollowing(null); followMarket(null); }}>Stop following</Button>}
-          <Button variant="outline" size="sm" aria-expanded={marketBoardOpen} onClick={() => setMarketBoardOpen((open) => !open)}>Markets</Button>
-          <span role="status" className="rounded border bg-background/90 px-2 py-1 text-[10px]">
-            {runtimeData.status === "connected" ? "Live" : runtimeData.status === "offline" ? "Offline" : "Connecting"}
-          </span>
+          <Button variant="outline" size="sm" className={INACTIVE_HUD_BUTTON_CLASS} aria-expanded={marketBoardOpen && !workflowPanelOpen}
+            onClick={() => { setMarketBoardOpen(!marketBoardOpen || workflowPanelOpen); setWorkflowPanelOpen(false); }}>Markets</Button>
+          <Button variant="outline" size="sm" className={workflowPanelOpen ? ACTIVE_HUD_BUTTON_CLASS : INACTIVE_HUD_BUTTON_CLASS}
+            aria-label="Village live activity" aria-expanded={workflowPanelOpen}
+            onClick={() => { setWorkflowPanelOpen(!workflowPanelOpen); setMarketBoardOpen(false); }}>
+            <span className={`size-1.5 rounded-full ${liveMoments.length ? "bg-emerald-400" : "bg-slate-400"} ${liveMoments.length && !reducedMotion ? "motion-safe:animate-pulse" : ""}`} />
+            {runtimeData.status === "connected" ? "Live" : runtimeData.status === "offline" ? "Offline" : "Activity"}
+          </Button>
           <Button
             type="button"
             variant="outline"
@@ -392,8 +400,11 @@ export function VillageHUD({ runtimeData, containerRef }: VillageHUDProps) {
       {/* Middle Floating Layer (strictly bounded, overlays never push bottom HUD) */}
       <div className="relative min-h-0 flex-1">
         <ActivityPanel runtimeData={runtimeData} />
-        {marketBoardOpen && <div className="pointer-events-auto absolute top-16 left-0 z-30 w-[min(26rem,calc(100vw-1.75rem))]">
+        {marketBoardOpen && !workflowPanelOpen && <div className="pointer-events-auto absolute top-16 left-0 z-30 w-[min(26rem,calc(100vw-1.75rem))]">
           <VillageMarketBoard runtimeData={runtimeData} onClose={() => setMarketBoardOpen(false)} />
+        </div>}
+        {workflowPanelOpen && <div className="pointer-events-auto absolute top-24 right-0 z-30 max-h-[58dvh] w-[min(25rem,calc(100vw-1.75rem))] overflow-y-auto rounded-xl sm:top-14">
+          <VillageWorkflowPanel runtimeData={runtimeData} onClose={() => setWorkflowPanelOpen(false)} />
         </div>}
 
         {/* Graphics Settings Popover */}

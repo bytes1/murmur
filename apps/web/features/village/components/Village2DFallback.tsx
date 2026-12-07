@@ -18,6 +18,8 @@ import type { RuntimeVillageDataState } from "../hooks/use-runtime-village-data"
 import { useVillageStore } from "../stores/use-village-store";
 
 import { VillageMapLandscape } from "./VillageMapLandscape";
+import { VillageWorkflowPanel } from "./VillageWorkflowPanel";
+import { useVisibleVillageMoments } from "../hooks/use-visible-village-moments";
 
 interface Village2DFallbackProps {
   runtimeData: RuntimeVillageDataState;
@@ -50,6 +52,7 @@ export function Village2DFallback({
   const setViewMode = useVillageStore((s) => s.setViewMode);
   const webglError = useVillageStore((s) => s.webglError);
   const setWebglError = useVillageStore((s) => s.setWebglError);
+  const { moments, replaying, pulse } = useVisibleVillageMoments();
 
   return (
     <div className="flex h-full w-full flex-col overflow-y-auto bg-[#070d17] p-4 pb-16 sm:p-6 sm:pb-16">
@@ -87,6 +90,7 @@ export function Village2DFallback({
           </Button>
         </div>
 
+        {!compact && <VillageWorkflowPanel runtimeData={runtimeData} />}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[340px_1fr]">
           {/* Interactive 2D Vector Village Map */}
           <div className="flex flex-col items-center justify-center rounded-xl border border-slate-800 bg-[#0b1322] p-4">
@@ -100,12 +104,15 @@ export function Village2DFallback({
               {ENABLED_HUBS.map((hub) => {
                 const p = toSvg(hub.position[0], hub.position[2]);
                 const active = hub.id === selectedHubId;
+                const activity = !compact && moments.find((moment) => moment.hubId === hub.id);
                 return (
                   <g
                     key={`2d-hub-${hub.id}`}
                     className="cursor-pointer"
                     onClick={() => setSelectedHubId(hub.id)}
                   >
+                    {activity && <circle cx={p.x} cy={p.y} r={11} stroke={replaying ? "#c4b5fd" : "#6ee7b7"}
+                      fill="none" strokeWidth={2} className={pulse ? "motion-safe:animate-pulse" : undefined} />}
                     <circle
                       cx={p.x}
                       cy={p.y}
@@ -135,6 +142,7 @@ export function Village2DFallback({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {ENABLED_HUBS.map((hub) => {
               const active = hub.id === selectedHubId;
+              const activity = !compact && moments.find((moment) => moment.hubId === hub.id);
               const liveMarkets =
                 runtimeData.activeMarketCountByCategory[hub.category] ?? 0;
               return (
@@ -165,6 +173,9 @@ export function Village2DFallback({
                     <p className="mt-1.5 text-xs text-slate-400">
                       {hub.subtitle}
                     </p>
+                    {activity && <p className={`mt-2 text-xs font-medium ${replaying ? "text-violet-200" : "text-emerald-200"}`}>
+                      {replaying && "Replay · "}{activity.speaker} · {activity.label}
+                    </p>}
                     {!compact && active && hub.id === "oracle-temple" && <VillageOraclePreview runtimeData={runtimeData} />}
                     {!compact && active && hub.id === "agent-embassy" && <VillageTrustReceipts agent={runtimeData.agentsById.get("atlas")} />}
                   </div>

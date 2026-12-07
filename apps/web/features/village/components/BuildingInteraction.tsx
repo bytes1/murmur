@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { getCitizenConfigById } from "../config/agent-registry";
 import { getHubById } from "../config/hub-registry";
 import type { RuntimeVillageDataState } from "../hooks/use-runtime-village-data";
+import { useVisibleVillageMoments } from "../hooks/use-visible-village-moments";
 import { VillageMarketBoard, VillageOraclePreview, VillageTrustReceipts } from "./VillageMarketBoard";
 import { findWaypointPath } from "../navigation/nav-graph";
 import {
@@ -48,6 +49,8 @@ export function BuildingInteraction({
   const fastTravelToHub = useVillageStore((s) => s.fastTravelToHub);
   const walkToPoint = useVillageStore((s) => s.walkToPoint);
   const commands = useVillageStore((s) => s.liveCitizenCommands);
+  const inspectMoment = useVillageStore((s) => s.inspectMoment);
+  const { moments, replaying } = useVisibleVillageMoments();
 
   const selectedHub = selectedHubId ? getHubById(selectedHubId) : null;
   const nearbyHub = nearbyHubId ? getHubById(nearbyHubId) : null;
@@ -98,9 +101,10 @@ export function BuildingInteraction({
     const liveCount =
       runtimeData.activeMarketCountByCategory[selectedHub.category] ?? 0;
     const activeCitizens = Object.values(commands).filter((command) => command.targetHubId === selectedHub.id);
+    const moment = moments.find((item) => item.hubId === selectedHub.id);
 
     return (
-      <div className="pointer-events-auto w-full max-w-xs rounded-xl border border-slate-700/80 bg-[#08101c]/92 p-3 shadow-2xl backdrop-blur-md motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
+      <div className="pointer-events-auto max-h-[64dvh] w-full max-w-xs overflow-y-auto rounded-xl border border-slate-700/80 bg-[#08101c]/92 p-3 shadow-2xl backdrop-blur-md motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -122,6 +126,9 @@ export function BuildingInteraction({
               <p className="text-xs text-slate-300">{liveCount} active markets</p>
             )}
             {activeCitizens.length > 0 && <p className="text-xs text-emerald-200">{activeCitizens.length} citizens with live activity</p>}
+            {moment && <button type="button" onClick={() => inspectMoment(moment)} className={`text-left text-xs underline ${replaying ? "text-violet-200" : "text-emerald-200"}`}>
+              {replaying && "Replay · "}{moment.speaker} · {moment.label}
+            </button>}
           </div>
           <button
             type="button"

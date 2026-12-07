@@ -4,6 +4,7 @@ import { parseModelRouting, routedLanguageModel } from "../apps/runtime/src/work
 import { readVillageMarketBoard } from "../apps/runtime/src/api/village";
 import { normalizeActivity } from "../apps/web/features/activity/activity";
 import { matchesMarketActivity } from "../apps/web/features/village/activity/market-follow";
+import { nextMomentCues, villageMoment } from "../apps/web/features/village/activity/moments";
 
 const configuration = {
   AI_PROVIDER: "google", GOOGLE_GENERATIVE_AI_API_KEY: "test-google",
@@ -62,6 +63,29 @@ describe("role-specific AI provider routing", () => {
 });
 
 describe("village market journey", () => {
+  const activity = (type: string, agentId: string, payload: Record<string, unknown> = {}) => normalizeActivity({
+    eventId: `test:${type}`, sequence: "12", stage: "qa", type, agentId, createdAtUtc: "2026-12-08T06:00:00Z",
+    payload: { workflowId: "test-job", ...payload },
+  }, "qa")!;
+
+  it("shows only recorded handoffs between known citizens and requires confirmed oracle votes", () => {
+    const payload = { handoffFromAgentId: "echo", handoffToAgentId: "sage" };
+    expect(villageMoment(activity("research.started", "sage", payload))?.handoff)
+      .toEqual({ from: "echo", to: "sage", fromName: "Echo" });
+    expect(villageMoment(activity("research.started", "atlas", payload))?.handoff).toBeUndefined();
+    expect(villageMoment(activity("research.started", "sage"))?.handoff).toBeUndefined();
+    expect(villageMoment(activity("oracle.vote_confirmed", "oracle-alpha"))).toBeNull();
+  });
+
+  it("keeps at most two cues and replaces a prior cue in the same district", () => {
+    const echo = villageMoment(activity("event.discovered", "echo"))!;
+    const sage = villageMoment(activity("research.started", "sage"))!;
+    const atlas = villageMoment(activity("market.proposed", "atlas"))!;
+    const mint = villageMoment(activity("market.funding_started", "mint"))!;
+    expect(nextMomentCues([echo, atlas], sage)).toEqual([sage, atlas]);
+    expect(nextMomentCues([sage, atlas], mint)).toEqual([mint, sage]);
+  });
+
   it("connects pre-publication workflow events to market and oracle events without cross-stage activity", () => {
     const event = { eventId: "inngest:job:research.started", sequence: "1", type: "research.started",
       stage: "qa", agentId: "sage", createdAtUtc: "2026-12-08T06:00:00Z",

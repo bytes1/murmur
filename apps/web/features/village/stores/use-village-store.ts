@@ -10,6 +10,7 @@ import {
 } from "../config/world-config";
 import { resolveWorldCollisions } from "../navigation/nav-graph";
 import { shouldReplaceCommand } from "../activity/router";
+import { nextMomentCues, type VillageMoment } from "../activity/moments";
 import type {
   CitizenRuntimePose,
   GraphicsPreset,
@@ -190,6 +191,17 @@ export interface VillageStoreState {
   followedMarket: VillageMarketFollow | null;
   setFollowedMarket: (market: VillageMarketFollow | null) => void;
   setFollowedCitizenId: (id: string | null) => void;
+  liveMoments: readonly VillageMoment[];
+  replayMoment: VillageMoment | null;
+  inspectedMoment: VillageMoment | null;
+  workflowPanelOpen: boolean;
+  watchNextMoment: boolean;
+  showLiveMoment: (moment: VillageMoment) => void;
+  expireMoment: (id: string) => void;
+  setReplayMoment: (moment: VillageMoment | null) => void;
+  inspectMoment: (moment: VillageMoment | null) => void;
+  setWorkflowPanelOpen: (open: boolean) => void;
+  setWatchNextMoment: (watch: boolean) => void;
   /** Optional target destination shown on minimap & ground ring. */
   activeDestination: Vector2Tuple | null;
   /** Coarse citizen snapshots for minimap dots & activity list. */
@@ -245,6 +257,11 @@ export const useVillageStore = create<VillageStoreState>((set, get) => ({
   selectedHubId: null,
   selectedCitizenId: null,
   followedMarket: null,
+  liveMoments: [],
+  replayMoment: null,
+  inspectedMoment: null,
+  workflowPanelOpen: false,
+  watchNextMoment: false,
   activeDestination: null,
   citizenSnapshots: [...villageFrameState.citizens.values()],
   liveCitizenCommands: {},
@@ -300,6 +317,12 @@ export const useVillageStore = create<VillageStoreState>((set, get) => ({
     set({ selectedCitizenId, selectedHubId: null }),
 
   setFollowedMarket: (followedMarket) => set({ followedMarket, followedCitizenId: null }),
+  showLiveMoment: (moment) => set((state) => ({ liveMoments: nextMomentCues(state.liveMoments, moment) })),
+  expireMoment: (id) => set((state) => ({ liveMoments: state.liveMoments.filter((moment) => moment.activity.id !== id) })),
+  setReplayMoment: (replayMoment) => set({ replayMoment }),
+  inspectMoment: (inspectedMoment) => set({ inspectedMoment, workflowPanelOpen: true }),
+  setWorkflowPanelOpen: (workflowPanelOpen) => set({ workflowPanelOpen }),
+  setWatchNextMoment: (watchNextMoment) => set({ watchNextMoment }),
 
   setNearbyHubId: (nearbyHubId) => set({ nearbyHubId }),
 

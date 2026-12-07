@@ -93,12 +93,13 @@ function asInputJson(value: unknown): Prisma.InputJsonValue {
 }
 
 async function recordPhaseActivity(ctx: InngestRuntimeContext, taskId: string, progress: SlotProgress,
-  type: string, agentId: string) {
+  type: string, agentId: string, fromAgentId?: string) {
   const eventId = `inngest:${taskId}:${type}`;
   await ctx.db.prisma.$transaction(async (tx) => {
     await tx.activityEvent.upsert({ where: { eventId }, update: {}, create: {
       eventId, type, agentId, stage: progress.stage, marketId: progress.marketId ?? null,
       payloadJson: { workflowId: taskId, sourceEventId: progress.sourceEventId ?? null,
+        ...(fromAgentId ? { handoffFromAgentId: fromAgentId, handoffToAgentId: agentId } : {}),
         proposalId: progress.proposalId ?? null, status: type === "market.proposed" ? "PROPOSED" : "STARTED" },
     } });
   });
@@ -128,13 +129,14 @@ async function updateSlotRecord(
         completedAt: opts.completed ? new Date() : null,
       },
     });
-    if (opts.activityType) {
+    const activityType = opts.activityType ?? (opts.completed && opts.reason ? "workflow.blocked" : undefined);
+    if (activityType) {
       await tx.activityEvent.upsert({
-        where: { eventId: `inngest:${taskId}:${opts.activityType}:${status}` },
+        where: { eventId: `inngest:${taskId}:${activityType}:${status}` },
         update: {},
         create: {
-          eventId: `inngest:${taskId}:${opts.activityType}:${status}`,
-          type: opts.activityType,
+          eventId: `inngest:${taskId}:${activityType}:${status}`,
+          type: activityType,
           agentId: opts.agentId ?? "atlas",
           stage: progress.stage,
           marketId: opts.marketId ?? progress.marketId ?? null,
@@ -433,7 +435,7 @@ export async function executeMarketCycle(params: {
         });
         const event = eventSchema.parse(source.rawPayloadJson);
         validateEvent(event, ctx.workflowConfig, now());
-        await recordPhaseActivity(ctx, claimed.taskId, progress, "research.started", "sage");
+        await recordPhaseActivity(ctx, claimed.taskId, progress, "research.started", "sage", "echo");
         const { assessment, model } = await runAttributedResearch(ctx.model, event);
         const research = {
           id: `research:${source.id}:1`,
@@ -491,6 +493,7 @@ export async function executeMarketCycle(params: {
         });
         const event = eventSchema.parse(source.rawPayloadJson);
         try {
+          await recordPhaseActivity(ctx, claimed.taskId, progress, "proposal.drafting_started", "atlas", "sage");
           const draft = atlasSchema.parse(
             await ctx.model.propose(
               event,
@@ -499,6 +502,7 @@ export async function executeMarketCycle(params: {
             ),
           );
           await recordPhaseActivity(ctx, claimed.taskId, progress, "market.proposed", "atlas");
+          await recordPhaseActivity(ctx, claimed.taskId, progress, "proposal.validation_started", "sentinel", "atlas");
           const validated = await validateProposal(event, draft, ctx.workflowConfig, now());
 
           const createdProposal = await ctx.db.prisma.$transaction(async (tx) => {
@@ -701,7 +705,7 @@ export async function executeMarketCycle(params: {
           });
           throw new NonRetriableError("FUND_TRANSACTION_FAILED");
         }
-        await recordPhaseActivity(ctx, claimed.taskId, progress, "market.funding_started", "mint");
+        await recordPhaseActivity(ctx, claimed.taskId, progress, "market.funding_started", "mint", "atlas");
         await ctx.finance.fund(progress.proposalId!, progress.marketId!, claimed.stage);
         const nextProgress: SlotProgress = { ...progress, funded: true };
         await updateSlotRecord(ctx, claimed.taskId, "FUNDED", nextProgress, {

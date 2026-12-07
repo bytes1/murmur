@@ -331,6 +331,15 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
     expect(finance.authorize).not.toHaveBeenCalled();
     expect(finance.create).not.toHaveBeenCalled();
     expect(qaTools.sentEvents).toHaveLength(0);
+    const workflowEvents = [...store.activities.values()].filter((event) =>
+      (event.payloadJson as { workflowId: string }).workflowId === qaResult.taskId);
+    expect(workflowEvents).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: "research.started", payloadJson: expect.objectContaining({ handoffFromAgentId: "echo", handoffToAgentId: "sage" }) }),
+      expect.objectContaining({ type: "proposal.drafting_started", payloadJson: expect.objectContaining({ handoffFromAgentId: "sage", handoffToAgentId: "atlas" }) }),
+      expect.objectContaining({ type: "proposal.validation_started", payloadJson: expect.objectContaining({ handoffFromAgentId: "atlas", handoffToAgentId: "sentinel" }) }),
+      expect.objectContaining({ type: "workflow.blocked", payloadJson: expect.objectContaining({ reason: "FINANCIAL_EXECUTION_DISABLED" }) }),
+    ]));
+    expect(workflowEvents.some((event) => event.type === "market.funding_started")).toBe(false);
 
     // 3. Duplicate trigger on the exact same slot does not create a second proposal
     const dupTools = makeStepTools();
@@ -456,6 +465,10 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
     expect(finance.create).toHaveBeenCalledTimes(1);
     expect(finance.fund).toHaveBeenCalledTimes(1);
     expect(finance.publish).toHaveBeenCalledTimes(1);
+    const fundingHandoffs = [...store.activities.values()].filter((event) => event.type === "market.funding_started");
+    expect(fundingHandoffs).toHaveLength(1);
+    expect(fundingHandoffs[0]).toMatchObject({ marketId: "mkt_devnet_01",
+      payloadJson: { handoffFromAgentId: "atlas", handoffToAgentId: "mint" } });
     expect(run4.sentEvents).toHaveLength(1);
     expect(run4.sentEvents[0]?.id).toBe("schedule-market-oracle");
     expect((run4.sentEvents[0]?.payload as { name: string; data: { marketId: string } }).name).toBe(

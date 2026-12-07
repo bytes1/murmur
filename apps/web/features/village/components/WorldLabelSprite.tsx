@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo } from "react";
+import type { ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 
 interface WorldLabelSpriteProps {
@@ -11,6 +12,8 @@ interface WorldLabelSpriteProps {
   position: readonly [number, number, number];
   scaleWidth?: number;
   scaleHeight?: number;
+  onClick?: (event: ThreeEvent<MouseEvent>) => void;
+  speech?: boolean;
 }
 
 function drawRoundedRect(
@@ -48,6 +51,8 @@ export function WorldLabelSprite({
   position,
   scaleWidth = 3.8,
   scaleHeight = 0.84,
+  onClick,
+  speech = false,
 }: WorldLabelSpriteProps) {
   const texture = useMemo(() => {
     if (typeof document === "undefined") return null;
@@ -92,6 +97,13 @@ export function WorldLabelSprite({
     ctx.lineWidth = highlighted ? 3.5 : 2;
     ctx.strokeStyle = highlighted ? accentHex : "rgba(148, 163, 184, 0.36)";
     ctx.stroke();
+    if (speech) {
+      ctx.beginPath();
+      ctx.moveTo(width / 2 - 10, y0 + pillHeight - 1);
+      ctx.lineTo(width / 2, y0 + pillHeight + 13);
+      ctx.lineTo(width / 2 + 10, y0 + pillHeight - 1);
+      ctx.fill();
+    }
 
     // Accent dot
     const dotX = x0 + padX + 8;
@@ -107,11 +119,11 @@ export function WorldLabelSprite({
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
     const textX = dotX + 24;
-    ctx.fillText(text, textX, centerY + 1);
+    ctx.fillText(text, textX, centerY + 1, Math.max(1, pillWidth - 76 - (badge ? badgeWidth + gap : 0)));
 
     // Optional compact monospace badge
     if (badge) {
-      const bx = textX + textWidth + 16;
+      const bx = x0 + pillWidth - badgeWidth - 12;
       const by = centerY - 19;
       drawRoundedRect(ctx, bx, by, badgeWidth, 38, 10);
       ctx.fillStyle = highlighted
@@ -129,7 +141,7 @@ export function WorldLabelSprite({
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
     return tex;
-  }, [text, badge, accentHex, highlighted]);
+  }, [text, badge, accentHex, highlighted, speech]);
 
   useEffect(() => {
     return () => {
@@ -140,7 +152,7 @@ export function WorldLabelSprite({
   if (!texture) return null;
 
   return (
-    <sprite position={[position[0], position[1], position[2]]} scale={[scaleWidth, scaleHeight, 1]}>
+    <sprite position={[position[0], position[1], position[2]]} scale={[scaleWidth, scaleHeight, 1]} onClick={onClick}>
       <spriteMaterial
         map={texture}
         transparent

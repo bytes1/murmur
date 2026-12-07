@@ -22,19 +22,24 @@ export function ActivityLinks({ item }: { item: Activity }) {
   </span>;
 }
 
-export function ActivityHistory({ agentId, marketId, prefix, title = "Recent activity" }: {
-  agentId?: string; marketId?: string; prefix?: string; title?: string;
+export function ActivityHistory({ agentId, marketId, workflowId, prefix, title = "Recent activity" }: {
+  agentId?: string; marketId?: string; workflowId?: string; prefix?: string; title?: string;
 }) {
   const stream = useActivityStream();
-  const query = useTradingQuery<{ events: unknown[] }>(`/api/activity?limit=30${agentId ? `&agentId=${encodeURIComponent(agentId)}` : ""}${marketId ? `&marketId=${encodeURIComponent(marketId)}` : ""}`);
+  const filters = new URLSearchParams({ limit: "30" });
+  if (agentId) filters.set("agentId", agentId);
+  if (marketId) filters.set("marketId", marketId);
+  if (workflowId) filters.set("workflowId", workflowId);
+  const query = useTradingQuery<{ events: unknown[] }>(`/api/activity?${filters}`);
   const items = useMemo(() => {
     const history = (query.data?.events ?? []).flatMap((raw) => {
       const item = normalizeActivity(raw, tradingEnv.appStage);
       return item ? [item] : [];
     });
     return mergeActivity(history, stream.events).events.filter((item) => (!agentId || item.agentId === agentId) &&
-      (!marketId || item.marketId === marketId) && (!prefix || item.type.startsWith(prefix))).slice(0, 16);
-  }, [query.data, stream.events, agentId, marketId, prefix]);
+      (!marketId || item.marketId === marketId) && (!workflowId || item.workflowId === workflowId) &&
+      (!prefix || item.type.startsWith(prefix))).slice(0, 16);
+  }, [query.data, stream.events, agentId, marketId, workflowId, prefix]);
   return <section className="space-y-2 rounded-lg border bg-card p-4">
     <div className="flex flex-wrap justify-between gap-2"><h2 className="font-semibold">{title}</h2>
       <span className="text-xs text-muted-foreground" role="status">{stream.status === "connected" ? "Live" : stream.status === "loading" ? "Connecting" : "Live updates unavailable"}</span></div>

@@ -4,6 +4,7 @@ export type Activity = {
   txSignature: string | null; createdAt: string; category: string | null; evidenceHash: string | null;
   summary: string; detail?: string; outcome?: string;
   workflowId?: string; sourceEventId?: string;
+  handoff?: { from: string; to: string };
   status: "started" | "pending" | "completed" | "confirmed" | "blocked" | "failed" | "abstained" | "recorded";
   commerce?: { requestId: string; transactionHash: string | null; amountAtomic: string | null; asset: string | null;
     decimals: number | null; buyer: string | null; provider: string | null };
@@ -24,6 +25,8 @@ export function normalizeActivity(raw: unknown, stage: string): Activity | null 
   if (e.stage !== stage || !sequence || !eventId || !type || !createdAt || !Number.isFinite(Date.parse(createdAt))) return null;
   const p = (e.payload && typeof e.payload === "object" ? e.payload : {}) as Record<string, unknown>;
   const workflowId = text(p.workflowId, id);
+  const handoffFrom = text(p.handoffFromAgentId, id);
+  const handoffTo = text(p.handoffToAgentId, id);
   const sourceEventId = text(p.sourceEventId, /^(source:[a-f0-9]{64}|[a-zA-Z0-9_-]{1,100})$/);
   const externalWallet = type.startsWith("external.") ? text(p.externalWallet, /^[1-9A-HJ-NP-Za-km-z]{32,44}$/) : null;
   const submissionId = text(p.submissionId, /^[A-Za-z0-9_-]{1,88}$/);
@@ -44,6 +47,8 @@ export function normalizeActivity(raw: unknown, stage: string): Activity | null 
     category: text(p.category, /^(crypto|sports|weather|politics)$/), evidenceHash: text(p.evidenceHash, /^[a-f0-9]{64}$/),
     status, summary: label.charAt(0).toUpperCase() + label.slice(1),
     ...(workflowId ? { workflowId } : {}),
+    ...(workflowId && handoffFrom && handoffTo && handoffTo === e.agentId && handoffFrom !== handoffTo
+      ? { handoff: { from: handoffFrom, to: handoffTo } } : {}),
     ...(sourceEventId ? { sourceEventId } : {}),
     ...(detailText ? { detail: detailText } : {}),
     ...(outcomeText ? { outcome: outcomeText } : {}),

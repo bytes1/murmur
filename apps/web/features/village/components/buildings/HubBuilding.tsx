@@ -22,6 +22,8 @@ interface HubBuildingProps {
   nearby: boolean;
   reducedMotion: boolean;
   compact: boolean;
+  activity?: string;
+  replaying?: boolean;
   onSelect: (hubId: string) => void;
 }
 
@@ -103,6 +105,8 @@ export function HubBuilding({
   nearby,
   reducedMotion,
   compact,
+  activity,
+  replaying,
   onSelect,
 }: HubBuildingProps) {
   const [hovered, setHovered] = useState(false);
@@ -141,13 +145,13 @@ export function HubBuilding({
       {renderArchitecture(hub, highlighted, reducedMotion)}
 
       {/* Ground highlight / proximity ring */}
-      {highlighted ? (
+      {highlighted || activity ? (
         <mesh position={[0, 0.08, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <ringGeometry
             args={[hub.collisionRadius + 0.45, hub.collisionRadius + 0.72, 32]}
           />
           <meshStandardMaterial
-            color={hub.accentHex}
+            color={activity ? replaying ? "#c4b5fd" : "#6ee7b7" : hub.accentHex}
             emissive={hub.accentHex}
             emissiveIntensity={selected ? 1.15 : 0.75}
             transparent
@@ -158,11 +162,11 @@ export function HubBuilding({
 
       <group ref={labelGroup} visible={false}>
         <WorldLabelSprite
-          text={hub.name}
+          text={activity ?? hub.name}
           accentHex={hub.accentHex}
           highlighted={highlighted}
           position={[0, labelHeight, 0]}
-          scaleWidth={3.55}
+          scaleWidth={activity ? 5.5 : 3.55}
           scaleHeight={0.68}
         />
       </group>

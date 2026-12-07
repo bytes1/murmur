@@ -23,6 +23,14 @@ The village routes new recognized activity into the existing collision-aware way
 
 The stream is shared across the village, market pages, Tribunal, Embassy activity and research displays. Market query invalidation is coalesced for five seconds. The browser refreshes visible queries by HTTP as a secondary recovery route. Only recent live notifications are surfaced, one at a time. Unknown event types can appear in the feed without moving an avatar.
 
+## Live handoffs and replay
+
+Open **Live** in the 3D village or **Village activity** on the 2D map. Recent recorded steps identify the citizen and district, include public receipts and source evidence where available, and can be followed explicitly. **Watch next** follows the next fresh streamed update. **Replay last run** reads the newest recorded Inngest run and shows it one step at a time. The replay label and purple district highlights distinguish history from current activity. Reduced-motion settings start replay in manual mode.
+
+Inngest records handoffs when the receiving step starts. Echo passes the source to Sage, Sage's assessment goes to Atlas, Atlas passes the draft to Sentinel for validation, and Atlas's registered market goes to Mint when funding begins. Older records can still appear as workflow steps. Sender and recipient cues require explicit actor IDs on the stored event. The activity panel links to the matching public source fingerprint in the News Guild. These views use the existing HTTP and SSE activity APIs and add no model calls.
+
+Only fresh live events can create temporary speech bubbles. The overview shows up to two active cues, and street view includes more detail. District cards and both maps show active work. Replay uses the same labels and links, and shows a recorded stop reason when available.
+
 ## Transparency routes
 
 - Open **Markets** in the village or visit **Town Hall** for configured discovery slots and stage-scoped run outcomes. Choose **Follow run** or **Follow market** to see recorded activity from discovery through execution. New live activity from that workflow can move the 3D camera to the relevant citizen. The schedule reflects deployment configuration, even if an Inngest schedule is paused in its dashboard.

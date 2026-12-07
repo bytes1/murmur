@@ -723,7 +723,9 @@ export function createRuntimeApp(params: {
   });
 
   app.get("/api/research/reports", async (c) => {
-    const history = await readRecentPublicActivityEvents(db.prisma, 100, config.appStage);
+    const workflowId = c.req.query("workflowId");
+    if (workflowId !== undefined && !/^[a-zA-Z0-9_-]{1,100}$/.test(workflowId)) return c.json({ error: "Invalid research scope." }, 400);
+    const history = await readRecentPublicActivityEvents(db.prisma, 100, config.appStage, { workflowId });
     const ids = [...new Set(history.flatMap((event) => typeof event.payload.sourceEventId === "string" ? [event.payload.sourceEventId] : []))].slice(0, 20);
     const reports = ids.length ? await db.prisma.sourceEvent.findMany({ where: { id: { in: ids } }, orderBy: { createdAt: "desc" },
       select: { id: true, title: true, category: true, providerId: true, observationAtUtc: true, rawPayloadSha256: true,

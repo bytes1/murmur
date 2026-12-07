@@ -4,6 +4,7 @@ import { useCallback } from "react";
 import { ENABLED_HUBS } from "../config/hub-registry";
 import { GRAPHICS_PROFILES } from "../config/world-config";
 import { findWaypointPath, resolveWorldCollisions } from "../navigation/nav-graph";
+import { useVisibleVillageMoments } from "../hooks/use-visible-village-moments";
 import {
   useVillageStore,
   villageFrameState,
@@ -14,6 +15,7 @@ import { PlayerController } from "./PlayerController";
 import { VillageCamera } from "./VillageCamera";
 import { WorldLighting } from "./WorldLighting";
 import { WorldTerrain } from "./WorldTerrain";
+import { VillageMomentCues } from "./VillageMomentCues";
 
 interface VillageSceneProps {
   compact: boolean;
@@ -26,6 +28,7 @@ export function VillageScene({ compact }: VillageSceneProps) {
   const nearbyHubId = useVillageStore((s) => s.nearbyHubId);
   const setSelectedHubId = useVillageStore((s) => s.setSelectedHubId);
   const walkToPoint = useVillageStore((s) => s.walkToPoint);
+  const { moments, replaying } = useVisibleVillageMoments();
 
   const profile = GRAPHICS_PROFILES[graphicsPreset];
 
@@ -62,12 +65,15 @@ export function VillageScene({ compact }: VillageSceneProps) {
           nearby={!compact && nearbyHubId === hub.id}
           reducedMotion={reducedMotion}
           compact={compact}
+          activity={compact ? undefined : moments.find((moment) => moment.hubId === hub.id)?.label}
+          replaying={replaying}
           onSelect={(hubId) => setSelectedHubId(hubId)}
         />
       ))}
 
       <PlayerController compact={compact} reducedMotion={reducedMotion} />
       <AgentController compact={compact} reducedMotion={reducedMotion} />
+      {!compact && <VillageMomentCues />}
       <VillageCamera compact={compact} reducedMotion={reducedMotion} />
     </>
   );

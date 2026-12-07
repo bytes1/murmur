@@ -5,6 +5,7 @@ import { listenToActivity, useActivityStream } from "@/features/activity/stream"
 import { tradingEnv, useMarketEvents, useTradingClock, useTradingQuery } from "@/features/trading/market-data";
 import { routeActivity } from "../activity/router";
 import { matchesMarketActivity } from "../activity/market-follow";
+import { momentTarget, villageMoment } from "../activity/moments";
 import { useVillageStore } from "../stores/use-village-store";
 import type { RuntimeActivityItem, RuntimeAgentSnapshot, RuntimeConfigSnapshot, VillageMarketSnapshot } from "../types/village";
 
@@ -29,6 +30,37 @@ export function useRuntimeVillageData(animate = false): RuntimeVillageDataState 
   useMarketEvents();
   useEffect(() => {
     if (!animate) return;
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const unsubscribe = listenToActivity((events, live) => {
+      if (!live) return;
+      for (const event of events) {
+        const moment = villageMoment(event);
+        const age = Date.now() - Date.parse(event.createdAt);
+        if (!moment || age > 30_000 || age < -10_000) continue;
+        const state = useVillageStore.getState();
+        state.showLiveMoment(moment);
+        const timer = setTimeout(() => {
+          timers.delete(timer);
+          useVillageStore.getState().expireMoment(event.id);
+        }, 10_000);
+        timers.add(timer);
+        if (state.watchNextMoment && !state.replayMoment) {
+          state.setWatchNextMoment(false);
+          state.inspectMoment(moment);
+          const target = momentTarget(moment);
+          if (target) state.setFollowedMarket(target);
+          if (state.viewMode === "3d" && event.agentId) state.setFollowedCitizenId(event.agentId);
+        }
+      }
+    });
+    return () => {
+      unsubscribe();
+      timers.forEach(clearTimeout);
+      useVillageStore.setState({ liveMoments: [], watchNextMoment: false });
+    };
+  }, [animate]);
+  useEffect(() => {
+    if (!animate) return;
     return listenToActivity((events, live) => {
       if (!live) return;
       for (const item of events) {
@@ -43,7 +75,7 @@ export function useRuntimeVillageData(animate = false): RuntimeVillageDataState 
         }
         if (command && command.expiresAtMs > Date.now()) {
           state.dispatchLiveCitizenCommand(command);
-          if (state.viewMode === "3d" && watched && matchesMarketActivity(item, watched)) state.setFollowedCitizenId(command.agentId);
+          if (state.viewMode === "3d" && !state.replayMoment && watched && matchesMarketActivity(item, watched)) state.setFollowedCitizenId(command.agentId);
         }
       }
     });

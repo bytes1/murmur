@@ -12,6 +12,7 @@ import {
 } from "../stores/use-village-store";
 
 import { VillageMapLandscape } from "./VillageMapLandscape";
+import { useVisibleVillageMoments } from "../hooks/use-visible-village-moments";
 
 interface MinimapProps {
   className?: string;
@@ -49,6 +50,7 @@ export function Minimap({ className }: MinimapProps) {
   const fastTravelToHub = useVillageStore((s) => s.fastTravelToHub);
   const walkToPoint = useVillageStore((s) => s.walkToPoint);
   const resetToCentralPlaza = useVillageStore((s) => s.resetToCentralPlaza);
+  const { moments, replaying, pulse } = useVisibleVillageMoments();
 
   const playerPoint = worldToMap(playerPose.x, playerPose.z);
   const destPoint = activeDestination
@@ -143,6 +145,7 @@ export function Minimap({ className }: MinimapProps) {
           {ENABLED_HUBS.map((hub) => {
             const p = worldToMap(hub.position[0], hub.position[2]);
             const isHighlighted = hub.id === selectedHubId || hub.id === nearbyHubId;
+            const activity = moments.find((moment) => moment.hubId === hub.id);
             return (
               <g
                 key={`mm-hub-${hub.id}`}
@@ -152,7 +155,9 @@ export function Minimap({ className }: MinimapProps) {
                   fastTravelToHub(hub.id);
                 }}
               >
-                <title>{`${hub.name} — Click to fast-travel`}</title>
+                <title>{activity ? `${hub.name} · ${replaying ? "Replay · " : ""}${activity.label}` : `${hub.name} · Click to fast-travel`}</title>
+                {activity && <circle cx={p.mx} cy={p.my} r={9} fill="none" stroke={replaying ? "#c4b5fd" : "#6ee7b7"}
+                  strokeWidth={1.7} className={pulse ? "motion-safe:animate-pulse" : undefined} />}
                 <circle
                   cx={p.mx}
                   cy={p.my}
