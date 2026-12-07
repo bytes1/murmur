@@ -711,7 +711,7 @@ export function createMarketCycleFunction(
       id: "murmur-market-cycle",
       name: "Murmur 6-Hour Market Creation Cycle",
       triggers: [cron(SIX_HOUR_MARKET_CRON), marketCycleRequestedEvent],
-      concurrency: [{ limit: 1, key: 'event.data.stage ?? "qa"' }],
+      concurrency: [{ limit: 1 }],
       retries: 3,
     },
     async ({ event, step }) => {
