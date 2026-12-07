@@ -49,7 +49,15 @@ export function createTrustRefreshFunction(
             const writeAttestations =
               data.writeAttestations ?? ctx.keeper.config.writesEnabled;
             await ctx.keeper.refresh(agentId, writeAttestations);
-            const summary = await ctx.keeper.getVerificationStatus(agentId);
+            let summary = await ctx.keeper.getVerificationStatus(agentId);
+            if (summary.lifecycleState === "UNAVAILABLE") {
+              await new Promise((resolve) => setTimeout(resolve, 1_500));
+              await ctx.keeper.refresh(agentId, writeAttestations);
+              summary = await ctx.keeper.getVerificationStatus(agentId);
+            }
+            if (summary.lifecycleState === "UNAVAILABLE") {
+              throw new Error(`TRUST_REFRESH_TRANSIENT_UNAVAILABLE:${agentId}`);
+            }
             return {
               agentId,
               lifecycleState: summary.lifecycleState,

@@ -13,6 +13,7 @@ import {
   murmurInngestFunctions,
   oracleAppealReviewedEvent,
   SIX_HOUR_MARKET_CRON,
+  TRUST_REFRESH_CRON,
   type InngestRuntimeContext,
   type MarketCycleStepTools,
   type OracleLifecycleStepTools,
@@ -221,6 +222,7 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
     expect(MARKET_CATEGORY_SCHEDULES.sports.cron).toBe("TZ=UTC 0 */4 * * *");
     expect(MARKET_CATEGORY_SCHEDULES.weather.cron).toBe("TZ=UTC 0 */6 * * *");
     expect(MARKET_CATEGORY_SCHEDULES.politics.cron).toBe("TZ=UTC 0 */12 * * *");
+    expect(TRUST_REFRESH_CRON).toBe("TZ=UTC 0 */7 * * *");
 
     expect(computeIntervalSlot(new Date("2026-12-07T04:15:00.000Z"), 3)).toBe("2026-12-07T03:00:00.000Z");
     expect(computeIntervalSlot(new Date("2026-12-07T09:15:00.000Z"), 4)).toBe("2026-12-07T08:00:00.000Z");
