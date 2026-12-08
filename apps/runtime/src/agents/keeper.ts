@@ -114,13 +114,16 @@ export function parseTrustConfig(env: Record<string, string | undefined>) {
     30,
     ttl - 30,
   );
-  const maxAge = seconds(
+  const configuredMaxAge = seconds(
     env,
     "AGENT_VERIFICATION_MAX_AGE_SECONDS",
     32_400,
     60,
     86_400,
   );
+  // Prevent a stale legacy 300s/900s env override from marking badges EXPIRED between
+  // 7-hour trust refresh runs when running with the multi-hour attestation TTL.
+  const maxAge = ttl >= 32_400 ? Math.max(configuredMaxAge, 32_400) : configuredMaxAge;
   return {
     owner,
     ttl,
