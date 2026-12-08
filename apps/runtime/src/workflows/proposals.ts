@@ -15,6 +15,7 @@ import {
   PYTH_FEEDS,
 } from "@murmur/data-providers";
 import { compareFixedPointDecimals } from "@murmur/oracle";
+import { fitSplitPayerMarketName } from "@murmur/solana/client";
 import { MIN_MARKET_LIQUIDITY_MICRO, type WorkflowConfig } from "./config";
 
 export const POLICY_VERSION = "part07-v1";
@@ -178,6 +179,13 @@ function splitSportsMatchup(subject: string): { home: string; away: string } {
   return { home, away };
 }
 
+const MARKET_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export function formatMarketQuestion(question: string) {
+  return question.replace(/ at (0[1-9]|1[0-2])-(\d{2}) (\d{2}:\d{2})Z\?$/, (_, month, day, time) =>
+    ` at ${MARKET_MONTHS[Number(month) - 1]} ${Number(day)}, ${time} UTC?`);
+}
+
 export function questionTemplates(event: CandidateEvent) {
   if (event.category === "sports") {
     const { home, away } = splitSportsMatchup(event.subject);
@@ -208,8 +216,8 @@ export function questionTemplates(event: CandidateEvent) {
   const threshold = normalizeDecimal(event.reference.value);
   const amount = event.reference.unit === "USD" ? `$${threshold}` : `${threshold} C`;
   return {
-    GT: `Will ${event.subject} be above ${amount} at ${time}?`,
-    GTE: `Will ${event.subject} be at least ${amount} at ${time}?`,
+    GT: formatMarketQuestion(`Will ${event.subject} be above ${amount} at ${time}?`),
+    GTE: formatMarketQuestion(`Will ${event.subject} be at least ${amount} at ${time}?`),
   };
 }
 
@@ -217,9 +225,11 @@ export async function validateProposal(eventInput: unknown, output: unknown, con
   const event = eventSchema.parse(eventInput);
   validateEvent(event, config, now);
   const draft = atlasSchema.parse(output);
-  if (draft.question !== questionTemplates(event)[draft.comparison] || new TextEncoder().encode(draft.question).length > 64) {
+  const question = formatMarketQuestion(draft.question);
+  if (question !== questionTemplates(event)[draft.comparison] || new TextEncoder().encode(question).length > 100) {
     throw new PolicyRejection("QUESTION_DOES_NOT_MATCH_RULES");
   }
+  draft.question = question;
   const proposedLiquidity = BigInt(draft.liquidityMicro);
   if (proposedLiquidity > BigInt(config.liquidityMicro)) {
     throw new PolicyRejection("LIQUIDITY_OUT_OF_RANGE");
@@ -266,7 +276,7 @@ export async function validateProposal(eventInput: unknown, output: unknown, con
   const sportsMatchup = isSports ? splitSportsMatchup(event.subject) : null;
   const sportsLeague = isSports ? (parseEspnSourceIdentifier(event.sourceIdentifier)?.league.label ?? "SPORTS") : null;
   return {
-    canonicalKey, rulesHash, canonical, rules, draft,
+    canonicalKey, rulesHash, canonical, rules, draft, upstreamShortName: fitSplitPayerMarketName(draft.question, false),
     description: isSports && sportsMatchup
       ? `At or after ${event.observationTimestampUtc}, use ${provider} under ${event.observationSelection} (${event.sourceIdentifier}). YES if ${sportsMatchup.home} wins the official final ${sportsLeague} result against ${sportsMatchup.away}; otherwise NO (including draws). Postponed or non-final games are escalated.`
       : isPolitics

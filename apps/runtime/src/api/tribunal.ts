@@ -2,6 +2,7 @@ import { ALL_MURMUR_CITIZENS, type AppStage } from "@murmur/core";
 import { readRecentPublicActivityEvents, type MurmurDatabase } from "@murmur/database";
 import type { HttpSolanaRpcClient } from "@murmur/solana/client";
 import { ORACLE_COUNCIL_IDS } from "../oracle/types";
+import { formatMarketQuestion } from "../workflows/proposals";
 import { publicMarketWhere } from "./human-trading";
 import { readOracleState } from "./oracle-state";
 
@@ -607,7 +608,7 @@ export async function buildTribunalCasesPayload(params: {
               tone: formatted.tone,
               message: formatted.message,
               marketId: row.id,
-              marketTitle: row.title,
+              marketTitle: formatMarketQuestion(row.title),
               evidenceHash:
                 typeof payload.evidenceHash === "string" && /^[a-f0-9]{64}$/.test(payload.evidenceHash)
                   ? payload.evidenceHash
@@ -619,7 +620,7 @@ export async function buildTribunalCasesPayload(params: {
 
         return {
           id: row.id,
-          title: row.title,
+          title: formatMarketQuestion(row.title),
           category: row.category,
           status: oracle?.status ?? null,
           onchainStatus: oracle?.onchainStatus ?? row.onchainStatus ?? null,
@@ -724,7 +725,7 @@ export async function buildTribunalCommunicationsPayload(params: {
         select: { id: true, title: true },
       })
     : [];
-  const marketTitles = new Map(markets.map((m) => [m.id, m.title]));
+  const marketTitles = new Map(markets.map((m) => [m.id, formatMarketQuestion(m.title)]));
 
   // Map latest vote task by agent+market so oracle decision comms can include VOTE_READY status clearly.
   const voteTaskByKey = new Map<string, { status: string; lastError: string | null }>();

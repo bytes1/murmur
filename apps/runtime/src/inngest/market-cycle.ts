@@ -34,7 +34,7 @@ import {
   MARKET_CATEGORY_SCHEDULES,
   marketCycleRequestedEvent,
   murmurInngest,
-  oracleMarketScheduledEvent,
+  scheduleOracleObservation,
   selectCategoryOrderForSlot,
   SIX_HOUR_MARKET_CRON,
   type MarketCycleCategory,
@@ -647,7 +647,7 @@ export async function executeMarketCycle(params: {
                 proposerAgentId: "atlas",
                 category: event.category,
                 title: validated.draft.question,
-                upstreamShortName: validated.draft.question,
+                upstreamShortName: validated.upstreamShortName,
                 description: validated.description,
                 tradingEndAtUtc: source.tradingEndAtUtc,
                 observationAtUtc: source.observationAtUtc,
@@ -875,16 +875,16 @@ export async function executeMarketCycle(params: {
     );
   }
 
-  // Step 9: Spawn independent per-market oracle lifecycle workflow.
+  // Step 9: Schedule the first oracle run when evidence can be read.
   if (!progress.oracleScheduled && progress.marketId) {
     await params.step.sendEvent(
       "schedule-market-oracle",
-      oracleMarketScheduledEvent.create({
+      scheduleOracleObservation({
         marketId: progress.marketId,
         stage: claimed.stage,
         observationAtUtc: progress.observationAtUtc,
         tradingEndAtUtc: progress.tradingEndAtUtc,
-      }),
+      }, now().getTime()),
     );
     progress = await params.step.run("record-oracle-scheduled", async () =>
       runWithCtx(ctxOpts, async (ctx) => {

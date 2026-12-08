@@ -252,7 +252,7 @@ export function createMarketWorkflow(deps: WorkflowDependencies) {
               if (prior) throw new PolicyRejection("DUPLICATE_MARKET");
               const created = await tx.marketProposal.create({ data: {
                 canonicalKey: proposal.canonicalKey, sourceEventId, proposerAgentId: "atlas", category: event.category,
-                title: proposal.draft.question, upstreamShortName: proposal.draft.question, description: proposal.description,
+                title: proposal.draft.question, upstreamShortName: proposal.upstreamShortName, description: proposal.description,
                 tradingEndAtUtc: source.tradingEndAtUtc, observationAtUtc: source.observationAtUtc,
                 resolutionRulesJson: inputJson(proposal.rules), canonicalRulesText: proposal.canonical, rulesHash: proposal.rulesHash,
                 initialProbabilityBps: proposal.draft.initialProbabilityBps, liquidityMicro: proposal.draft.liquidityMicro,

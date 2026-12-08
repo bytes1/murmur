@@ -15,6 +15,7 @@ import {
   MARKET_CATEGORY_SCHEDULES,
   murmurInngestFunctions,
   oracleAppealReviewedEvent,
+  scheduleOracleObservation,
   SIX_HOUR_MARKET_CRON,
   TRUST_REFRESH_CRON,
   type InngestRuntimeContext,
@@ -25,6 +26,15 @@ import {
 import { WorkflowBlocked } from "../apps/runtime/src/workflows/proposals";
 import { purchaseWorkflowResearch } from "../apps/runtime/src/inngest/paid-research";
 import * as villageConversation from "../apps/runtime/src/workflows/village-conversation";
+
+it("delays the first oracle run until the observation is ready and can still start overdue markets immediately", () => {
+  const data = { marketId: "market-1", observationAtUtc: "2026-12-09T19:30:00.000Z" };
+  expect(scheduleOracleObservation(data, Date.parse("2026-12-09T19:00:00.000Z"))).toMatchObject({
+    name: "murmur/oracle.market.scheduled", data, ts: Date.parse("2026-12-09T19:30:25.000Z"),
+  });
+  expect(scheduleOracleObservation(data, Date.parse("2026-12-09T19:31:00.000Z")).ts).toBeUndefined();
+  expect(scheduleOracleObservation({ marketId: data.marketId }).ts).toBeUndefined();
+});
 
 it("holds the Inngest market until a single Concordium purchase delivers the verified report", async () => {
   const { marketStep, sleeps } = makeStepTools();
@@ -679,9 +689,10 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
       payloadJson: { handoffFromAgentId: "atlas", handoffToAgentId: "mint" } });
     expect(run4.sentEvents).toHaveLength(1);
     expect(run4.sentEvents[0]?.id).toBe("schedule-market-oracle");
-    expect((run4.sentEvents[0]?.payload as { name: string; data: { marketId: string } }).name).toBe(
-      "murmur/oracle.market.scheduled",
-    );
+    expect(run4.sentEvents[0]?.payload).toMatchObject({
+      name: "murmur/oracle.market.scheduled",
+      ts: Date.parse(event.observationTimestampUtc) + 25_000,
+    });
 
     // Attempt 5: Duplicate trigger for the same slot returns PUBLISHED with zero extra writes
     const run5 = makeStepTools();

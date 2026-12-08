@@ -37,6 +37,7 @@ export const ORACLE_SWEEP_CRON = "TZ=UTC 0 */2 * * *" as const;
 export const TRUST_REFRESH_CRON = "TZ=UTC 0 */6 * * *" as const;
 export const ACTIVE_MARKET_WATCHDOG_CRON = "TZ=UTC */15 * * * *" as const;
 export const DEFAULT_SLOT_EXPIRY_MINUTES = 45;
+export const ORACLE_OBSERVATION_BUFFER_MS = 25_000;
 
 export const INNGEST_JOB_NAMES = Object.freeze({
   MARKET_CYCLE: "murmur.inngest.market-cycle",
@@ -119,6 +120,12 @@ export const MARKET_CATEGORY_EVENTS = Object.freeze({
 export const oracleMarketScheduledEvent = eventType("murmur/oracle.market.scheduled", {
   schema: staticSchema<OracleMarketScheduledData>(),
 });
+
+export function scheduleOracleObservation(data: OracleMarketScheduledData, now = Date.now()) {
+  const observation = Date.parse(data.observationAtUtc ?? "");
+  const readyAt = observation + ORACLE_OBSERVATION_BUFFER_MS;
+  return oracleMarketScheduledEvent.create(data, readyAt > now ? { ts: readyAt } : undefined);
+}
 
 export const oracleAppealReviewedEvent = eventType("murmur/oracle.appeal.reviewed", {
   schema: staticSchema<OracleAppealReviewedData>(),
@@ -250,7 +257,7 @@ export function selectCategoryOrderForSlot(
 
 export async function emitOracleMarketScheduled(data: OracleMarketScheduledData): Promise<void> {
   if (!process.env.INNGEST_EVENT_KEY && !process.env.INNGEST_DEV) return;
-  await murmurInngest.send(oracleMarketScheduledEvent.create(data)).catch(() => undefined);
+  await murmurInngest.send(scheduleOracleObservation(data)).catch(() => undefined);
 }
 
 export async function emitOracleAppealReviewed(data: OracleAppealReviewedData): Promise<void> {

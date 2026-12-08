@@ -5,6 +5,7 @@ import { ORACLE_COUNCIL_IDS } from "../oracle/types";
 import {
   marketEnsureActiveRequestedEvent,
   murmurInngest,
+  ORACLE_OBSERVATION_BUFFER_MS,
   ORACLE_SWEEP_CRON,
   oracleAppealReviewedEvent,
   oracleMarketScheduledEvent,
@@ -43,9 +44,9 @@ export interface OracleSnapshot {
 }
 
 const DEADLINE_BUFFER_MS = 3_000;
-const OBSERVATION_BUFFER_MS = 25_000;
 const OBSERVATION_RETRY_DELAY_MS = 60_000;
 const MAX_OBSERVATION_RETRIES = 2;
+const SWEEP_EVENT_BATCH_SIZE = 5;
 
 const REFRESHABLE_TRUST_REASON_CODES = new Set([
   "AGENT_ATTESTATION_REQUIRED",
@@ -210,7 +211,7 @@ export async function executeOracleLifecycle(params: {
   const observationIso = snapshot.observationAtIso ?? params.eventData.observationAtUtc ?? null;
   const obsMs = observationIso ? Date.parse(observationIso) : NaN;
   if (snapshot.onchainStatus === "OPEN" && Number.isFinite(obsMs)) {
-    const firstWakeMs = obsMs + OBSERVATION_BUFFER_MS;
+    const firstWakeMs = obsMs + ORACLE_OBSERVATION_BUFFER_MS;
     if (firstWakeMs > now().getTime()) {
       await params.step.sleepUntil(
         "wait-for-observation",
@@ -254,7 +255,7 @@ export async function executeOracleLifecycle(params: {
     ) {
       if (Number.isFinite(obsMs)) {
         const retryAtMs =
-          obsMs + OBSERVATION_BUFFER_MS + attempt * OBSERVATION_RETRY_DELAY_MS;
+          obsMs + ORACLE_OBSERVATION_BUFFER_MS + attempt * OBSERVATION_RETRY_DELAY_MS;
         if (Number.isFinite(voteDeadlineMs) && retryAtMs >= voteDeadlineMs - 60_000) {
           break;
         }
@@ -422,7 +423,7 @@ export function createOracleLifecycleFunction(
       id: "murmur-oracle-market-lifecycle",
       name: "Murmur Per-Market Oracle & Settlement Lifecycle",
       triggers: [oracleMarketScheduledEvent, oracleAppealReviewedEvent],
-      concurrency: [{ limit: 1, key: "event.data.marketId" }],
+      concurrency: [{ limit: 2 }, { limit: 1, key: "event.data.marketId" }],
       retries: 3,
     },
     async ({ event, step }) => {
@@ -522,10 +523,10 @@ export function createOracleSweepFunction(
         }),
       );
 
-      if (candidates.length > 0) {
+      for (let offset = 0; offset < candidates.length; offset += SWEEP_EVENT_BATCH_SIZE) {
         await step.sendEvent(
-          "dispatch-oracle-workflows",
-          candidates.map((item) => oracleMarketScheduledEvent.create(item)),
+          offset === 0 ? "dispatch-oracle-workflows" : `dispatch-oracle-workflows-${offset}`,
+          candidates.slice(offset, offset + SWEEP_EVENT_BATCH_SIZE).map((item) => oracleMarketScheduledEvent.create(item)),
         );
       }
 

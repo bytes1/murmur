@@ -11,7 +11,7 @@ import { Keypair, SolanaTransactionManager, type TransactionIntentStore } from "
 import { parseWorkflowConfig } from "../apps/runtime/src/workflows/config";
 import { checkAutonomousReadiness, checkBudget } from "../apps/runtime/src/workflows/finance";
 import { createStructuredResearchModel, runAttributedResearch } from "../apps/runtime/src/workflows/research";
-import { questionTemplates, validateProposal } from "../apps/runtime/src/workflows/proposals";
+import { formatMarketQuestion, questionTemplates, validateProposal } from "../apps/runtime/src/workflows/proposals";
 import { createMarketWorkflow, discoverFutureEvents, type FinancialWorkflow } from "../apps/runtime/src/workflows";
 import { MURMUR_QUEUES } from "../apps/runtime/src/scheduler/boss";
 
@@ -36,8 +36,19 @@ describe("Part 07 future-event providers", () => {
       "2026-12-01T09:30:00.000Z", "2026-12-01T15:00:00.000Z", "2026-12-02T09:00:00.000Z",
     ]);
     const [event, , nextDay] = events;
-    expect(questionTemplates(nextDay!).GTE).toContain("12-02 09:00Z");
-    await expect(validateProposal(nextDay!, draft(nextDay!), settings, now)).resolves.toBeDefined();
+    expect(questionTemplates(nextDay!).GTE).toContain("Dec 2, 09:00 UTC");
+    const oldDraft = { ...draft(nextDay!), question: draft(nextDay!).question.replace("Dec 2, 09:00 UTC", "12-02 09:00Z") };
+    await expect(validateProposal(nextDay!, oldDraft, settings, now)).resolves.toMatchObject({
+      draft: { question: questionTemplates(nextDay!).GT },
+    });
+    const longQuestion = questionTemplates(nextDay!).GTE;
+    const longProposal = await validateProposal(nextDay!, {
+      ...draft(nextDay!), question: longQuestion, comparison: "GTE",
+    }, settings, now);
+    expect(longProposal.draft.question).toBe(longQuestion);
+    expect(Buffer.byteLength(longProposal.upstreamShortName)).toBeLessThanOrEqual(64);
+    expect(formatMarketQuestion("Will BTC/USD be above $47742.1 at 12-09 19:30Z?"))
+      .toBe("Will BTC/USD be above $47742.1 at Dec 9, 19:30 UTC?");
     expect(event?.reference.value).toBe("123.123456789012345678");
     expect(event?.reference.observedAtUtc).toBe("2026-12-01T09:00:00.000Z");
     const result = await coinbase.fetchEvidence({ marketId: "fixture", sourceIdentifier: "SOL-USD",

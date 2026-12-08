@@ -12,6 +12,7 @@ import {
 import { encodeBase58 } from "@murmur/solana/server";
 import { verifyGovernedMarket } from "../trading/market";
 import type { RuntimeConfig } from "../config";
+import { formatMarketQuestion } from "../workflows/proposals";
 
 const publicKeyText = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
 const signatureText = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{64,88}$/);
@@ -440,7 +441,7 @@ export function createHumanTradingApp(deps: TradingDeps) {
       hasMore,
       positions: positions.map((position, index) => ({
         id: visible[index]!.id,
-        title: visible[index]!.title, category: visible[index]!.category,
+        title: formatMarketQuestion(visible[index]!.title), category: visible[index]!.category,
         stage: visible[index]!.stage, tradingEndAtUtc: visible[index]!.tradingEndAtUtc,
         onchainStatus: visible[index]!.onchainStatus,
         yesSharesMicro: position.yesSharesMicro.toString(), noSharesMicro: position.noSharesMicro.toString(),

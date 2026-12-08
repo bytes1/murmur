@@ -37,6 +37,7 @@ import { buildResearchReportsPayload } from "./research-reports";
 import { buildTribunalCasesPayload, buildTribunalCommunicationsPayload } from "./tribunal";
 import { createOracleApiRoutes, type OracleRuntimeService } from "../oracle";
 import { signedHeaders } from "../external/auth";
+import { formatMarketQuestion } from "../workflows/proposals";
 
 export interface RuntimeDependencyProbe {
   getOrbitFlareStatus(): Promise<{
@@ -420,6 +421,7 @@ export function createRuntimeApp(params: {
         const live = result?.status === "fulfilled" ? result.value : null;
         return {
         ...m,
+        title: formatMarketQuestion(m.title),
         indexedVolumeMicro: totals.get(m.id)?.volumeMicro ?? null,
         indexedVolume24hMicro: totals.get(m.id)?.recentVolumeMicro ?? null,
         liquidityMicro: live?.liquidityMicro ?? m.liquidityMicro,
@@ -536,7 +538,7 @@ export function createRuntimeApp(params: {
         noMint: market.noMint,
         vaultAddress: market.vaultAddress,
         category: market.category,
-        title: market.title,
+        title: formatMarketQuestion(market.title),
         upstreamShortName: market.upstreamShortName,
         description: market.proposal.description,
         proposer: market.proposal.proposerAgent,
