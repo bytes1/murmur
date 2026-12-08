@@ -38,6 +38,18 @@ export async function runAttributedResearch(model: ResearchModel, event: Candida
       },
     };
   }
+  if (event.category === "weather") {
+    validateEvent(event, config, now);
+    return {
+      model: "policy/weather-source-v1",
+      assessment: {
+        suitable: true,
+        confidenceBps: 10_000,
+        summary: "Validated the Open-Meteo forecast threshold and recent NWS observations for JFK Airport. The latest eligible KJFK station report at or before the target time determines the outcome.",
+        uncertainties: ["Settlement depends on the availability of a qualifying NWS station report."],
+      },
+    };
+  }
   return model.attributedResearch?.(event) ?? { assessment: await model.research(event), model: model.id };
 }
 

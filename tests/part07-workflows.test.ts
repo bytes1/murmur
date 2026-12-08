@@ -92,6 +92,16 @@ describe("Part 07 future-event providers", () => {
     expect(event.reference.value).toBe("4.5");
     expect(event.historicalCheck.value).toBe("3.1");
     expect(await createWeatherProvider(http(false)).discoverEvents(now)).toEqual([]);
+    const model = { id: "fixture/model", research: vi.fn(), propose: vi.fn() };
+    await expect(runAttributedResearch(model, event, settings, now)).resolves.toMatchObject({
+      model: "policy/weather-source-v1", assessment: { suitable: true },
+    });
+    const stale = { ...event, historicalCheck: { ...event.historicalCheck, observedAtUtc: "2026-12-01T08:00:00Z" } };
+    await expect(runAttributedResearch(model, stale, settings, now)).rejects.toThrow("UNSUPPORTED_OR_UNVERIFIED_PROVIDER");
+    await expect(runAttributedResearch(model, event, settings, new Date(event.tradingEndAtUtc))).rejects.toThrow("EVENT_TOO_LATE");
+    expect(model.research).not.toHaveBeenCalled();
+    const proposal = await validateProposal(event, draft(event), settings, now);
+    expect(evaluateCommittedObservation(proposal.rules, null)).toBe("UNKNOWN");
     expect((await provider.fetchEvidence({ marketId: "fixture", sourceIdentifier: "KJFK",
       observationTimestampUtc: "2026-12-01T09:00:00Z", maxObservationDelaySeconds: 3600 }))?.value).toBe("3.1");
   });
