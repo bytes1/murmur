@@ -101,23 +101,34 @@ export function createCommerceChain(config: CommerceConfig) {
     const [host, port] = CONCORDIUM_TESTNET_CONFIG.grpcEndpoint.split(":") as [string, string];
     const sponsor = toConcordiumFacilitatorSigner(selected.sponsor, walletSigner(config.sponsorWallet, selected.sponsor),
       { host, port: Number(port), network: SAGE_SERVICE.network, useTls: true });
-    const facilitator = new FacilitatorScheme({ signer: { ...sponsor, async submitTransaction(signed) {
+    const submit: typeof sponsor.submitTransaction = async (signed) => {
       const signedTx = Transaction.finalize(Transaction.signableFromJSON(signed));
       if (signedTx.version !== 1) throw new CommerceError("SPONSORED_TRANSACTION_REQUIRED");
       const hash = Buffer.from(Transaction.getAccountTransactionHash(signedTx)).toString("hex");
       const parameters = await grpc.getBlockChainParameters(consensus.lastFinalizedBlock);
       const fee = convertEnergyToMicroCcd(signedTx.header.energyAmount, parameters).microCcdAmount;
-      if (fee > selected.sponsorMaxFee || (await balance(selected.sponsor, CCD_ASSET_IDENTIFIER)) < fee) {
-        throw new CommerceError("SPONSOR_FEE_CAP_EXCEEDED");
-      }
+      if (fee > selected.sponsorMaxFee) throw new CommerceError("SPONSOR_FEE_CAP_EXCEEDED");
+      if ((await balance(selected.sponsor, CCD_ASSET_IDENTIFIER)) < fee) throw new CommerceError("INSUFFICIENT_SPONSOR_BALANCE");
       await beforeSubmit(hash, selected.sponsorMaxFee);
       const actual = await grpc.sendTransaction(signedTx);
       if (actual.toString() !== hash) throw new CommerceError("CONCORDIUM_TRANSACTION_HASH_MISMATCH");
       return hash;
+    };
+    let submissionError: CommerceError | undefined;
+    const facilitator = new FacilitatorScheme({ signer: { ...sponsor, async submitTransaction(signed) {
+      try {
+        return await submit(signed);
+      } catch (error) {
+        // The facilitator converts thrown errors to a failure result. Retain only Murmur's own error codes.
+        if (error instanceof CommerceError) submissionError = error;
+        throw error;
+      }
     } }, requireFinalization: true, finalizationTimeoutMs: 25_000, maxExpiryOffsetSeconds: config.timeoutSeconds });
     const verified = await facilitator.verify(payload, accepted);
     if (!verified.isValid || verified.payer !== selected.payer) throw new CommerceError("PAYMENT_VERIFICATION_FAILED");
-    return facilitator.settle(payload, accepted);
+    const result = await facilitator.settle(payload, accepted);
+    if (!result.success && submissionError) throw submissionError;
+    return result;
   }
 
   async function receipt(expected: { transactionHash: string; payerAccount: string; sponsorAccount: string;
