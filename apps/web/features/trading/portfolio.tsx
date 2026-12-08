@@ -84,7 +84,9 @@ export function Portfolio() {
               {remaining ? `Retry in ${remaining} min` : "Claim test mUSDC"}
             </Button>
             {!devnet && <p className="text-xs text-trading-warn">Switch the connected wallet to Solana devnet.</p>}
-            <p className="text-xs text-muted-foreground">Funding requires an allowlisted QA wallet.</p>
+            <p className="text-xs text-muted-foreground">
+              {funds.data?.openQaTrading ? "Open devnet testing enabled — any connected devnet wallet can claim test mUSDC." : "Funding requires an allowlisted QA wallet."}
+            </p>
           </div>
         </section>
         <TransactionStatus />

@@ -101,6 +101,12 @@ export interface StagePolicyInput {
    */
   authenticatedWallet?: string | null;
   qaAllowlist?: readonly string[];
+  /**
+   * Optional explicit opt-in switch (ALLOW_OPEN_QA_TRADING) allowing any authenticated
+   * external devnet wallet to submit QA trades/faucet requests during open public devnet
+   * testing without bypassing formal public release gates or enabling autonomous execution.
+   */
+  qaOpenTrading?: boolean;
   authorizedQaJob?: boolean;
 }
 
@@ -138,10 +144,13 @@ export function evaluateStagePolicy(
 
   const allowlist = input.qaAllowlist ?? [];
   const authenticatedWallet = input.authenticatedWallet ?? null;
+  const hasAuthenticatedWallet =
+    authenticatedWallet !== null && authenticatedWallet.length > 0;
   const isAllowlistedQaWallet =
-    authenticatedWallet !== null &&
-    authenticatedWallet.length > 0 &&
-    allowlist.includes(authenticatedWallet);
+    hasAuthenticatedWallet && allowlist.includes(authenticatedWallet);
+  const isEligibleQaTrader =
+    isAllowlistedQaWallet ||
+    (Boolean(input.qaOpenTrading) && hasAuthenticatedWallet);
 
   const blockingReasons: string[] = [];
 
@@ -160,7 +169,7 @@ export function evaluateStagePolicy(
       `Public release gates incomplete: ${pendingReleaseGates.join(", ")}. Failing closed for new risky actions.`,
     );
   }
-  if (input.runtimeStage === "qa" && !isAllowlistedQaWallet) {
+  if (input.runtimeStage === "qa" && !isEligibleQaTrader) {
     blockingReasons.push(
       "QA staging mode: new market creation and trade submission require an authenticated allowlisted QA wallet.",
     );
@@ -174,7 +183,7 @@ export function evaluateStagePolicy(
   if (!stageMismatch && !incidentRollbackActive) {
     if (input.runtimeStage === "qa") {
       canCreateNewMarket = isAllowlistedQaWallet;
-      canSubmitNewTrade = isAllowlistedQaWallet;
+      canSubmitNewTrade = isEligibleQaTrader;
       canRunAuthorizedQaJob = Boolean(input.authorizedQaJob);
       canRunAutonomousExecution = false;
     } else if (input.runtimeStage === "public" && releaseReadinessPassed) {

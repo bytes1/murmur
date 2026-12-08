@@ -12,6 +12,7 @@ export interface RuntimeStageConfig {
   readonly runtimeStage: AppStage;
   readonly autonomousExecutionEnabled: boolean;
   readonly qaAllowlist: readonly string[];
+  readonly openQaTrading?: boolean;
 }
 
 export function loadRuntimeStageConfig(
@@ -26,11 +27,13 @@ export function loadRuntimeStageConfig(
     .split(",")
     .map((entry) => entry.trim())
     .filter((entry) => entry.length > 0);
+  const openQaTrading = parseBooleanSwitch(env.ALLOW_OPEN_QA_TRADING, false);
 
   return {
     runtimeStage,
     autonomousExecutionEnabled,
     qaAllowlist,
+    openQaTrading,
   };
 }
 
@@ -49,6 +52,7 @@ export function evaluateRuntimeRequestPolicy(params: {
     releaseGates: params.releaseGates ?? DEFAULT_RELEASE_GATES,
     authenticatedWallet: params.authenticatedWallet ?? null,
     qaAllowlist: params.config.qaAllowlist,
+    qaOpenTrading: params.config.openQaTrading ?? false,
     incidentRollbackActive: params.incidentRollbackActive ?? false,
     authorizedQaJob: params.authorizedQaJob ?? false,
   });

@@ -154,4 +154,53 @@ describe("Centralized QA / Public Stage Policy (section 7.1)", () => {
     expect(rollback.canRedeemExistingPosition).toBe(true);
     expect(rollback.canTriggerSettlement).toBe(true);
   });
+
+  it("allows any authenticated external wallet to trade in QA only when qaOpenTrading is explicitly enabled, without opening creation or bypassing public gates", () => {
+    const publicTester = evaluateStagePolicy({
+      frontendStage: "qa",
+      runtimeStage: "qa",
+      autonomousExecutionEnabled: true,
+      releaseGates: DEFAULT_RELEASE_GATES,
+      authenticatedWallet: "TesterWallet22222222222222222222222222222222",
+      qaAllowlist: [],
+      qaOpenTrading: true,
+    });
+
+    expect(publicTester.canSubmitNewTrade).toBe(true);
+    expect(publicTester.canCreateNewMarket).toBe(false);
+    expect(publicTester.canRunAutonomousExecution).toBe(false);
+
+    const anonymous = evaluateStagePolicy({
+      frontendStage: "qa",
+      runtimeStage: "qa",
+      autonomousExecutionEnabled: false,
+      releaseGates: DEFAULT_RELEASE_GATES,
+      authenticatedWallet: null,
+      qaAllowlist: [],
+      qaOpenTrading: true,
+    });
+    expect(anonymous.canSubmitNewTrade).toBe(false);
+
+    const rollbackLocked = evaluateStagePolicy({
+      frontendStage: "qa",
+      runtimeStage: "qa",
+      autonomousExecutionEnabled: false,
+      releaseGates: DEFAULT_RELEASE_GATES,
+      authenticatedWallet: "TesterWallet22222222222222222222222222222222",
+      qaAllowlist: [],
+      qaOpenTrading: true,
+      incidentRollbackActive: true,
+    });
+    expect(rollbackLocked.canSubmitNewTrade).toBe(false);
+
+    const publicStillGated = evaluateStagePolicy({
+      frontendStage: "public",
+      runtimeStage: "public",
+      autonomousExecutionEnabled: false,
+      releaseGates: DEFAULT_RELEASE_GATES,
+      authenticatedWallet: "TesterWallet22222222222222222222222222222222",
+      qaOpenTrading: true,
+    });
+    expect(publicStillGated.canSubmitNewTrade).toBe(false);
+  });
 });

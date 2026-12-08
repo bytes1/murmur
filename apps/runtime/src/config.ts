@@ -25,6 +25,7 @@ export interface RuntimeConfig {
   readonly autonomousExecutionEnabled: boolean;
   readonly allowPreBootstrapShell: boolean;
   readonly qaAllowlist: readonly string[];
+  readonly openQaTrading?: boolean;
   readonly database: NeonDatabaseConfig;
   readonly orbitflareRpcUrl: string;
   readonly orbitflareWsUrl: string | null;
@@ -140,6 +141,7 @@ export function parseRuntimeConfig(
     .split(",")
     .map((w) => w.trim())
     .filter((w) => w.length > 0);
+  const openQaTrading = parseBooleanSwitch(env.ALLOW_OPEN_QA_TRADING, false);
 
   return {
     port,
@@ -150,6 +152,7 @@ export function parseRuntimeConfig(
     autonomousExecutionEnabled,
     allowPreBootstrapShell,
     qaAllowlist,
+    openQaTrading,
     database,
     orbitflareRpcUrl,
     orbitflareWsUrl,

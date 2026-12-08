@@ -206,6 +206,7 @@ function marketPolicy(wallet: string, frontendStage: "qa" | "public", deps: Trad
     runtimeStage: deps.config.appStage,
     authenticatedWallet: wallet,
     qaAllowlist: deps.config.qaAllowlist,
+    qaOpenTrading: Boolean(deps.config.openQaTrading),
     autonomousExecutionEnabled: false,
     releaseGates: DEFAULT_RELEASE_GATES,
     incidentRollbackActive: deps.bootLocked(),
@@ -371,7 +372,13 @@ export function createHumanTradingApp(deps: TradingDeps) {
     await assertDevnet();
     const address = wallet.toBase58();
     const retryAt = cooldowns.get(address) ?? null;
-    return c.json({ ...await balances(wallet), network: "devnet", retryAt, qaEligible: marketPolicy(address, "qa", deps).canSubmitNewTrade });
+    return c.json({
+      ...await balances(wallet),
+      network: "devnet",
+      retryAt,
+      qaEligible: marketPolicy(address, "qa", deps).canSubmitNewTrade,
+      openQaTrading: Boolean(config.openQaTrading),
+    });
   });
 
   app.get("/api/trading/positions/:wallet", async (c) => {

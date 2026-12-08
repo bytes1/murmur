@@ -277,7 +277,7 @@ export type Quote = {
   priceImpactBps: number; quotedAtUnix: number;
 };
 export type WalletFunds = {
-  solLamports: string; collateralMicro: string; hasCollateralAccount: boolean; network: "devnet"; retryAt: number | null; qaEligible: boolean;
+  solLamports: string; collateralMicro: string; hasCollateralAccount: boolean; network: "devnet"; retryAt: number | null; qaEligible: boolean; openQaTrading?: boolean;
 };
 export type PositionSummary = {
   id: string; title: string; category: string; stage: AppStage; tradingEndAtUtc: string;
