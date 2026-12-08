@@ -12,6 +12,7 @@ import { useVillageStore } from "../stores/use-village-store";
 
 const path = "/api/v1/village/conversations";
 const categories = ["crypto", "weather", "sports", "politics"] as const;
+const chatCitizens = ALL_MURMUR_CITIZENS.filter((agent) => !agent.id.startsWith("oracle-"));
 type Turn = { user: string; reply: string; model?: string };
 type SuggestionState = { status: string; complete: boolean; reply: string | null; reason: string | null; marketId: string | null };
 
@@ -56,8 +57,9 @@ export function VillageConversationPanel() {
   const [suggestion, setSuggestion] = useState<{ id: string; wallet: string; message: string } | null>(null);
   const [status, setStatus] = useState<SuggestionState | null>(null);
   const wallet = connection?.account.address;
-  const citizen = getCitizenConfigById(agentId ?? "");
-  const transcriptKey = `${wallet ?? ""}:${agentId ?? ""}`;
+  const activeAgentId = agentId && !agentId.startsWith("oracle-") ? agentId : "atlas";
+  const citizen = getCitizenConfigById(activeAgentId);
+  const transcriptKey = `${wallet ?? ""}:${activeAgentId}`;
   const chat = transcripts[transcriptKey] ?? [];
   const activeSuggestion = suggestion?.wallet === wallet ? suggestion : null;
 
@@ -135,8 +137,8 @@ export function VillageConversationPanel() {
           {tab === "chat" ? (
             <label className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <span>Citizen</span>
-              <select className="rounded-lg border border-slate-700 bg-[#111e2f] px-3 py-2 text-sm" value={agentId ?? "atlas"} onChange={(event) => { setAgent(event.target.value); setError(""); }}>
-                {ALL_MURMUR_CITIZENS.map((agent) => <option key={agent.id} value={agent.id}>{agent.name} · {agent.roleLabel}</option>)}
+              <select className="rounded-lg border border-slate-700 bg-[#111e2f] px-3 py-2 text-sm" value={activeAgentId} onChange={(event) => { setAgent(event.target.value); setError(""); }}>
+                {chatCitizens.map((agent) => <option key={agent.id} value={agent.id}>{agent.name} · {agent.roleLabel}</option>)}
               </select>
             </label>
           ) : (

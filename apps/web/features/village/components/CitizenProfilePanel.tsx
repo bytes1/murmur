@@ -215,10 +215,12 @@ export function CitizenProfilePanel({ runtimeData }: CitizenProfilePanelProps) {
         </details>
       </div>
       <div className="mt-3.5 flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" onClick={() => openConversation(citizen.id)}>
-          <MessageCircle className="h-3.5 w-3.5" />
-          Chat with {citizen.name}
-        </Button>
+        {!citizen.id.startsWith("oracle-") && (
+          <Button type="button" size="sm" onClick={() => openConversation(citizen.id)}>
+            <MessageCircle className="h-3.5 w-3.5" />
+            Chat with {citizen.name}
+          </Button>
+        )}
         {viewMode === "3d" && <Button
           type="button"
           variant="outline"
