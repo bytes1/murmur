@@ -112,8 +112,9 @@ export function validateEvent(event: CandidateEvent, config: WorkflowConfig, now
     allowedSource(event.historicalCheck.sourceUrl, "https://api.weather.gov", `/stations/${station.id}/observations`)) return;
   if (event.category === "sports" && config.sportsEnabled && event.providerId === "espn-scoreboard") {
     const parsedSports = parseEspnSourceIdentifier(event.sourceIdentifier);
+    const scoreboard = parsedSports && `/apis/site/v2/sports/${parsedSports.league.path}/scoreboard`;
     if (
-      parsedSports &&
+      parsedSports && scoreboard &&
       config.sportsLeagues.includes(parsedSports.league.path) &&
       event.eventId === `sports:${parsedSports.league.label.toLowerCase()}:${parsedSports.eventId}` &&
       event.observationSelection === "MATCH_FINAL_RESULT" &&
@@ -130,13 +131,15 @@ export function validateEvent(event: CandidateEvent, config: WorkflowConfig, now
       allowedSource(
         event.reference.sourceUrl,
         "https://site.api.espn.com",
-        `/apis/site/v2/sports/${parsedSports.league.path}/scoreboard/${parsedSports.eventId}`,
+        `${scoreboard}/${parsedSports.eventId}`,
       ) &&
+      new URL(event.reference.sourceUrl).pathname === `${scoreboard}/${parsedSports.eventId}` &&
       allowedSource(
         event.historicalCheck.sourceUrl,
         "https://site.api.espn.com",
-        `/apis/site/v2/sports/${parsedSports.league.path}/scoreboard`,
-      )
+        scoreboard,
+      ) &&
+      new URL(event.historicalCheck.sourceUrl).pathname === scoreboard
     ) {
       return;
     }

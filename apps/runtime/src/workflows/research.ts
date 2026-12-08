@@ -50,6 +50,18 @@ export async function runAttributedResearch(model: ResearchModel, event: Candida
       },
     };
   }
+  if (event.category === "sports") {
+    validateEvent(event, config, now);
+    return {
+      model: "policy/sports-source-v1",
+      assessment: {
+        suitable: true,
+        confidenceBps: 10_000,
+        summary: `Validated the ESPN fixture for ${event.subject}. The official final result for this match determines whether the home team won.`,
+        uncertainties: ["Settlement requires a qualifying final result from ESPN within the committed observation window."],
+      },
+    };
+  }
   return model.attributedResearch?.(event) ?? { assessment: await model.research(event), model: model.id };
 }
 

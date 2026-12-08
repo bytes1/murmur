@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createEspnSportsProvider,
   createFederalRegisterProvider,
@@ -7,6 +7,7 @@ import {
 } from "../packages/data-providers/src/index";
 import { evaluateResolution } from "../packages/oracle/src/index";
 import { parseWorkflowConfig } from "../apps/runtime/src/workflows/config";
+import { runAttributedResearch } from "../apps/runtime/src/workflows/research";
 import {
   questionTemplates,
   validateEvent,
@@ -170,6 +171,17 @@ describe("ESPN sports provider, Sentinel rules, deterministic oracle, and Innges
     expect(events[1]?.tradingEndAtUtc).toBe("2026-12-11T23:55:00.000Z");
     expect(new URL(events[1]!.historicalCheck.sourceUrl).searchParams.get("dates")).toBe("20261211");
     expect(() => validateEvent(events[1]!, config, now)).not.toThrow();
+
+    const model = { id: "fixture", research: vi.fn(), propose: vi.fn() };
+    expect(ev.referenceKind).toBe("forecast");
+    await expect(runAttributedResearch(model, ev, config, now)).resolves.toMatchObject({
+      model: "policy/sports-source-v1",
+      assessment: { suitable: true },
+    });
+    await expect(runAttributedResearch(model, { ...ev, reference: { ...ev.reference, sourceUrl: ev.reference.sourceUrl + "0" } },
+      config, now)).rejects.toThrow("INVALID_SPORTS_SOURCE");
+    await expect(runAttributedResearch(model, ev, config, new Date(ev.tradingEndAtUtc))).rejects.toThrow("EVENT_TOO_LATE");
+    expect(model.research).not.toHaveBeenCalled();
 
     const templates = questionTemplates(ev);
     expect(templates.GT).toBe("Will Pacers beat Heat (NBA)?");

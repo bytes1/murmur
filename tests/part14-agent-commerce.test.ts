@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { TrustFault } from "@murmur/concordium";
 import { EXECUTION_AGENTS, hashCanonicalJson } from "@murmur/core";
 import { readPublicActivityEventsAfter } from "@murmur/database";
+import { ESPN_SPORTS_MAX_DELAY_SECONDS } from "@murmur/data-providers";
 import { deriveSolanaKeypairFromMasterSeed } from "@murmur/solana/server";
 import type { BootAssertionResult } from "../apps/runtime/src/agents/boot-assertions";
 import type { Keeper } from "../apps/runtime/src/agents/keeper";
@@ -160,6 +161,31 @@ async function makeFutureEvent() {
   const hash = (await hashCanonicalJson(event)).sha256;
   const sourceEventId = `source:${hash}`;
   return { event, hash, sourceEventId };
+}
+
+async function makeFutureSportsEvent() {
+  const now = Date.now();
+  const kickoff = now + 86_400_000;
+  const scoreboard = "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard";
+  const event = {
+    eventId: "sports:epl:401937103",
+    providerId: "espn-scoreboard" as const,
+    category: "sports" as const,
+    title: "EPL: Fulham vs Brentford",
+    sourceIdentifier: "soccer/eng.1:401937103:1",
+    subject: "Fulham vs Brentford",
+    observationTimestampUtc: new Date(kickoff + 3 * 3_600_000).toISOString(),
+    tradingEndAtUtc: new Date(kickoff - 300_000).toISOString(),
+    observationSelection: "MATCH_FINAL_RESULT" as const,
+    maxObservationDelaySeconds: ESPN_SPORTS_MAX_DELAY_SECONDS,
+    referenceKind: "forecast" as const,
+    reference: { sourceUrl: scoreboard + "/401937103", value: "0.5", unit: "WIN",
+      observedAtUtc: new Date(kickoff).toISOString(), rawBytesSha256: "1".repeat(64) },
+    historicalCheck: { sourceUrl: scoreboard, value: "0", unit: "WIN",
+      observedAtUtc: new Date(now).toISOString(), rawBytesSha256: "2".repeat(64) },
+  };
+  const hash = (await hashCanonicalJson(event)).sha256;
+  return { event, hash, sourceEventId: `source:${hash}` };
 }
 
 function createFakeDb(seed: {
@@ -611,12 +637,12 @@ describe("Part 14: Concordium x402 agent commerce & service economy", () => {
     await expect(repo.beforeSubmit(verifying as never, SAMPLE_TX_HASH, 200_000n, now)).rejects.toThrowError("SPONSOR_DAILY_FEE_LIMIT");
   });
 
-  it("executes full x402 HTTP 402 -> sign -> settle -> verify -> deliver -> consume -> proposal lifecycle and blocks replay", async () => {
+  it.each(["crypto", "sports"])("executes the full x402 and proposal lifecycle for %s and blocks replay", async (category) => {
     const card = makeSageCard();
     const config = parseCommerceConfig(makeEnv(card.sha256), ORIGIN);
     const runtime = makeRuntimeConfig();
     const boot = makeBootAssertion();
-    const ev = await makeFutureEvent();
+    const ev = category === "sports" ? await makeFutureSportsEvent() : await makeFutureEvent();
     const task = {
       id: "task_1",
       jobName: "murmur.market.pipeline",
@@ -647,10 +673,10 @@ describe("Part 14: Concordium x402 agent commerce & service economy", () => {
     const model = {
       id: "google/gemini-test-fixture",
       research: vi.fn(async () => ({
-        summary: "BTC/USD closed above 46k with verified Coinbase candles.",
-        uncertainties: ["Short-term 15m volatility around macro releases"],
+        summary: "A future result is unavailable.",
+        uncertainties: ["Fixture model mistakes future data for unavailable evidence."],
         confidenceBps: 7200,
-        suitable: true,
+        suitable: false,
       })),
       propose: vi.fn(async () => ({
         question: questionTemplates(ev.event).GT,
@@ -761,6 +787,7 @@ describe("Part 14: Concordium x402 agent commerce & service economy", () => {
     expect(consumedRow.status).toBe("SERVICE_CONSUMED");
     const createdProposal = [...fake.proposals.values()][0]!;
     expect(createdProposal.paidResearchRequestId).toBe(auth.requestId);
+    expect(model.research).not.toHaveBeenCalled();
     expect(fake.activities.has(`commerce:${auth.requestId}:report_consumed`)).toBe(true);
 
     // 8. Public read APIs expose service catalog, request/payment receipts, agent profiles & separate Concordium treasury accounting
