@@ -83,6 +83,26 @@ describe("Part 06 external wallet trading", () => {
     expect(api.marketLookups).not.toHaveBeenCalled();
   });
 
+  it("reports a disabled PREDICT faucet without retrying the claim", async () => {
+    const wallet = testSigner();
+    const address = wallet.address.toBase58();
+    const api = makeApi([address]);
+    const challenge = await api.post("challenge", { kind: "faucet", frontendStage: "qa", wallet: address });
+    expect(challenge.status).toBe(200);
+    const { id, message } = await challenge.json() as { id: string; message: string };
+    const proof = { id, signature: wallet.sign(Buffer.from(message)).toString("base64") };
+    const faucet = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("DEPLOYMENT_DISABLED", { status: 402 }));
+    try {
+      const result = await api.post("prepare", proof);
+      expect(result.status).toBe(503);
+      expect(await result.json()).toEqual({ error: "The PREDICT mUSDC faucet is offline." });
+      expect((await api.post("prepare", proof)).status).toBe(403);
+      expect(faucet).toHaveBeenCalledTimes(1);
+    } finally {
+      faucet.mockRestore();
+    }
+  });
+
   it("accepts a signed transaction only when the signer and serialized message are unchanged", () => {
     const wallet = testSigner();
     const blockhash = "11111111111111111111111111111111";

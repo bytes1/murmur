@@ -290,6 +290,8 @@ export function createHumanTradingApp(deps: TradingDeps) {
     const response = await fetch(PREDICT_DEVNET_CONFIG.faucetUrl, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ wallet }), signal: AbortSignal.timeout(12_000), redirect: "error",
+    }).catch(() => {
+      throw new TradingProblem("The PREDICT mUSDC faucet could not be reached. Check your wallet balance before retrying.", 503);
     });
     if (response.status === 429) {
       const retryAfter = response.headers.get("Retry-After") ?? "";
@@ -297,8 +299,9 @@ export function createHumanTradingApp(deps: TradingDeps) {
       const waitText = seconds > 0 ? ` Retry in ${Math.min(86_400, seconds)} seconds.` : "";
       throw new TradingProblem(`PREDICT faucet rate limit reached.${waitText}`, 429);
     }
-    if (!response.ok) throw new TradingProblem("PREDICT faucet is temporarily unavailable.", 502);
-    const result = z.object({ ok: z.literal(true), signature: signatureText }).safeParse(await response.json());
+    if (response.status === 402) throw new TradingProblem("The PREDICT mUSDC faucet is offline.", 503);
+    if (!response.ok) throw new TradingProblem("The PREDICT mUSDC faucet is temporarily unavailable.", 502);
+    const result = z.object({ ok: z.literal(true), signature: signatureText }).safeParse(await response.json().catch(() => null));
     if (!result.success) throw new TradingProblem("The faucet did not return a valid transaction signature.", 502);
     const retryAt = current + 3_600_000;
     cooldowns.set(wallet, retryAt);

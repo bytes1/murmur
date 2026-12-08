@@ -284,6 +284,9 @@ export function WalletProvider({ children }: { children: ReactNode }) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ wallet: address }),
           signal: AbortSignal.timeout(15_000),
+        }).catch(() => {
+          refreshTradingData();
+          throw new Error("Murmur couldn't reach the PREDICT mUSDC faucet. Check your balance before trying again.");
         });
         const data = await response.json().catch(() => null) as { ok?: boolean; signature?: string; error?: string } | null;
         if (response.status === 429) {
@@ -293,7 +296,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
           throw new Error(data?.error || `PREDICT faucet rate limit reached on your network. Retry in ${waitText}.`);
         }
         if (!response.ok) {
-          throw new Error(data?.error || "PREDICT devnet faucet is temporarily unavailable.");
+          throw new Error(response.status === 402 ? "The PREDICT mUSDC faucet is offline." : data?.error || "The PREDICT mUSDC faucet is temporarily unavailable.");
         }
         if (data?.ok !== true || typeof data.signature !== "string" || !/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(data.signature)) {
           throw new Error("The PREDICT faucet did not return a valid transaction signature.");
