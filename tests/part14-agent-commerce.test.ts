@@ -642,7 +642,7 @@ describe("Part 14: Concordium x402 agent commerce & service economy", () => {
       verifyParticipants: vi.fn(async () => participantTokens)
         .mockResolvedValueOnce(participantTokens)
         .mockResolvedValueOnce(participantTokens)
-        .mockRejectedValueOnce(new TrustFault("REGISTRY_UNAVAILABLE")),
+        .mockRejectedValueOnce(new TrustFault("REGISTRY_REQUEST_FAILED")),
     };
     const model = {
       id: "google/gemini-test-fixture",
@@ -1015,7 +1015,6 @@ describe("Part 14: Concordium x402 agent commerce & service economy", () => {
           revocationSource: "CONCORDIUM_REGISTRY",
         },
       })),
-      verifyWalletBinding: vi.fn(async () => ({ bound: true, ownerAccountMatched: true, tokenId: "11" })),
       registry: { getAgentByToken: vi.fn(async () => null) },
     } as unknown as Keeper;
 
@@ -1035,6 +1034,7 @@ describe("Part 14: Concordium x402 agent commerce & service economy", () => {
 
     // Revoked Atlas identity fails closed
     await expect(identity.verifyParticipants()).rejects.toThrowError("ATLAS_COMMERCE_IDENTITY_UNVERIFIED");
+    expect(keeper.verifyAgent).toHaveBeenCalledExactlyOnceWith("atlas", boot.derivedWallets.atlas);
 
     // Mismatched payer vs Concordium owner fails closed before touching registry
     const wrongOwnerIdentity = createCommerceIdentity(
@@ -1050,22 +1050,33 @@ describe("Part 14: Concordium x402 agent commerce & service economy", () => {
       makeEnv(card.sha256, { SAGE_CONCORDIUM_REGISTRY_TOKEN_ID: undefined, SAGE_COMMERCE_CARD_SHA256: undefined }),
       ORIGIN,
     );
+    const activeAtlas = {
+      lifecycleState: "VERIFIED_ACTIVE",
+      tokenId: "11",
+      dimensions: {
+        registryStatus: "ACTIVE",
+        ownerStatus: "MATCHED",
+        cardStatus: "VERIFIED_DEPLOYED",
+        keyBindingStatus: "BOUND_VERIFIED",
+        revocationSource: "NONE",
+        blockingReason: null as string | null,
+      },
+    };
     const activeAtlasKeeper = {
       config: { owner: ATLAS_ADDR },
-      verifyAgent: vi.fn(async () => ({
-        tokenId: "11",
+      verifyAgent: vi.fn(async () => activeAtlas).mockResolvedValueOnce({
+        ...activeAtlas,
+        lifecycleState: "UNAVAILABLE",
         dimensions: {
-          registryStatus: "ACTIVE",
-          ownerStatus: "MATCHED",
-          cardStatus: "VERIFIED_DEPLOYED",
-          keyBindingStatus: "BOUND_VERIFIED",
-          revocationSource: "NONE",
+          ...activeAtlas.dimensions,
+          registryStatus: "UNAVAILABLE",
+          blockingReason: "REGISTRY_REQUEST_FAILED",
         },
-      })),
-      verifyWalletBinding: vi.fn(async () => ({ bound: true, ownerAccountMatched: true, tokenId: "11" })),
+      }),
       registry: { getAgentByToken: vi.fn(async () => null) },
     } as unknown as Keeper;
     const missingSageIdentity = createCommerceIdentity(missingSageConfig, runtime, activeAtlasKeeper, boot);
+    await expect(missingSageIdentity.verifyParticipants()).rejects.toThrowError("REGISTRY_REQUEST_FAILED");
     await expect(missingSageIdentity.verifyParticipants()).rejects.toThrowError("SAGE_REGISTRY_IDENTITY_REQUIRED");
   });
 });

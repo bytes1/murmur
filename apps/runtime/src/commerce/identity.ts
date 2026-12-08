@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
-  allowedCardUrl, readPublicCard, signCis8CanonicalBytes, verifyEd25519MessageSignature,
+  allowedCardUrl, readPublicCard, signCis8CanonicalBytes, TrustFault, verifyEd25519MessageSignature,
 } from "@murmur/concordium";
 import { EXECUTION_AGENTS } from "@murmur/core";
 import { deriveSolanaKeypairFromMasterSeed } from "@murmur/solana/server";
@@ -47,9 +47,13 @@ export function createCommerceIdentity(config: CommerceConfig, runtime: RuntimeC
     const selected = purchaseConfig(config);
     if (keeper.config.owner !== selected.payer) throw new CommerceError("ATLAS_PAYER_REGISTRY_OWNER_MISMATCH");
     const wallet = atlasSigner().publicKey.toBase58();
-    const [identity, binding] = await Promise.all([keeper.verifyAgent("atlas"), keeper.verifyWalletBinding("atlas", wallet)]);
-    if (!binding.bound || !binding.ownerAccountMatched || !binding.tokenId || identity.tokenId !== binding.tokenId ||
-        identity.dimensions.registryStatus !== "ACTIVE" || identity.dimensions.ownerStatus !== "MATCHED" ||
+    // Keeper verifies the supplied wallet and the registration, owner, card and CIS-8 binding in one refresh.
+    const identity = await keeper.verifyAgent("atlas", wallet);
+    const reason = identity.dimensions.blockingReason;
+    if (identity.lifecycleState === "UNAVAILABLE" && (reason === "REGISTRY_REQUEST_FAILED" || reason === "REGISTRY_UNAVAILABLE")) {
+      throw new TrustFault(reason);
+    }
+    if (!identity.tokenId || identity.dimensions.registryStatus !== "ACTIVE" || identity.dimensions.ownerStatus !== "MATCHED" ||
         identity.dimensions.cardStatus !== "VERIFIED_DEPLOYED" || identity.dimensions.keyBindingStatus !== "BOUND_VERIFIED" ||
         identity.dimensions.revocationSource !== "NONE") throw new CommerceError("ATLAS_COMMERCE_IDENTITY_UNVERIFIED");
     if (!config.sageToken || !config.sageCardHash) throw new CommerceError("SAGE_REGISTRY_IDENTITY_REQUIRED");
@@ -61,7 +65,7 @@ export function createCommerceIdentity(config: CommerceConfig, runtime: RuntimeC
     if (sha256(raw) !== config.sageCardHash) throw new CommerceError("SAGE_CARD_HASH_MISMATCH");
     const card = sageServiceCardSchema.safeParse(JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(raw)));
     if (!card.success || card.data.receivingAccount !== selected.recipient) throw new CommerceError("SAGE_CARD_IDENTITY_MISMATCH");
-    return { atlasToken: binding.tokenId, sageToken: sage.tokenId };
+    return { atlasToken: identity.tokenId, sageToken: sage.tokenId };
   }
 
   function sign(body: z.infer<typeof resourceBody>, rawBody: string, paymentHeader: string | null, time = Date.now()) {

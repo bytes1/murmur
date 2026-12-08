@@ -42,7 +42,8 @@ async function verifyIdentity(read: () => Promise<unknown>) {
   try {
     await read();
   } catch (error) {
-    if (!(error instanceof TrustFault) || error.code !== "REGISTRY_UNAVAILABLE") {
+    if (!(error instanceof TrustFault) ||
+        (error.code !== "REGISTRY_UNAVAILABLE" && error.code !== "REGISTRY_REQUEST_FAILED")) {
       throw new CommerceError(safeReason(error, "PAYMENT_IDENTITY_CHECK_UNAVAILABLE"));
     }
     await read().catch((retryError: unknown) => {
@@ -117,7 +118,7 @@ export function createCommerceService(deps: {
     }
     const { hash } = await eventFor(sourceEventId);
     if (!workflowTaskId) await eligibleTask(sourceEventId);
-    const [network] = await Promise.all([chain.checkParticipants(), identity.verifyParticipants()]);
+    const [network] = await Promise.all([chain.checkParticipants(), verifyIdentity(() => identity.verifyParticipants())]);
     const requestHash = sha256(JSON.stringify({ requestId: id, sourceEventId, eventHash: hash, network: SAGE_SERVICE.network,
       scheme: SAGE_SERVICE.scheme, asset: selected.asset, amount: selected.price.toString(), payTo: selected.recipient,
       sponsor: selected.sponsor, origin: config.origin }));
@@ -330,7 +331,7 @@ export function createCommerceService(deps: {
       }
       await comparePayload({ x402Version: 2, resource: required.resource, accepted: required.accepts[0]!, payload: {} },
         expected, config.resourceUrl);
-      const [network] = await Promise.all([chain.checkParticipants(), identity.verifyParticipants()]);
+      const [network] = await Promise.all([chain.checkParticipants(), verifyIdentity(() => identity.verifyParticipants())]);
       if (network.precision !== row.decimals) throw new CommerceError("CONCORDIUM_ASSET_PRECISION_CHANGED");
       if (row.status === "PAYMENT_REQUIRED") row = await repo.reserve(row, network.payerBalance);
       const signed = await chain.sign(expected);

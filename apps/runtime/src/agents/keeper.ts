@@ -747,9 +747,12 @@ export function createKeeper(deps: {
     }
   }
 
-  async function refresh(agentId: string, write = true) {
+  async function refresh(agentId: string, write = true, expectedWallet?: string) {
     return lock(agentId, async () => {
       const current = await identity(agentId);
+      if (expectedWallet !== undefined && current.card.wallet !== expectedWallet) {
+        throw new TrustFault("WALLET_IDENTITY_MISMATCH");
+      }
       const checked = new Date();
       const observed = await observe(current, checked);
       const effective: Observation = current.row.active
@@ -1065,8 +1068,8 @@ export function createKeeper(deps: {
     });
   }
 
-  async function verifyAgent(agentId: string): Promise<PublicAgentTrustSummary> {
-    await refresh(agentId, false);
+  async function verifyAgent(agentId: string, expectedWallet?: string): Promise<PublicAgentTrustSummary> {
+    await refresh(agentId, false, expectedWallet);
     return getVerificationStatus(agentId);
   }
 
