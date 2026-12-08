@@ -58,6 +58,8 @@ Set **public** build variables (`NEXT_PUBLIC_*`) and **server-only** secrets on 
 
 ### 3. Inngest Cloud Sync & QA Rollout Sequence
 
+Set `AGENT_VERIFICATION_MAX_AGE_SECONDS=25200` for seven-hour verification freshness. Keeper's six-hour Inngest refresh cadence leaves one hour for delays and retries. The default on-chain attestation lifetime is 16 hours. Existing checks still require the attestation to be valid.
+
 1. Apply pending Prisma migrations against the **dedicated Neon QA branch** direct URL (`pnpm db:migrate:deploy`).
 2. Deploy to Vercel and connect the **Inngest Vercel Integration** (or register `https://<your-vercel-domain>/api/inngest` in Inngest Cloud). Confirm all 4 functions sync (`murmur-market-cycle`, `murmur-oracle-market-lifecycle`, `murmur-oracle-reconcile-sweep`, `murmur-trading-analysis-cycle`).
 3. Verify `GET https://<your-vercel-domain>/api/health` returns `200 ok`, `agentBootIntegrity.mode: "verified_ready"`, and `pgBoss.schema: "inngest"`.

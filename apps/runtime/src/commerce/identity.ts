@@ -54,8 +54,7 @@ export function createCommerceIdentity(config: CommerceConfig, runtime: RuntimeC
         identity.dimensions.revocationSource !== "NONE") throw new CommerceError("ATLAS_COMMERCE_IDENTITY_UNVERIFIED");
     if (!config.sageToken || !config.sageCardHash) throw new CommerceError("SAGE_REGISTRY_IDENTITY_REQUIRED");
     const cardUrl = allowedCardUrl(config.cardOrigin, { id: "sage", url: new URL("/agents/sage/v1/agent-card.json", config.cardOrigin).href });
-    const tokens = await keeper.registry.listAgentsByOwner(selected.recipient);
-    const sage = tokens.find((token) => token.tokenId === config.sageToken);
+    const sage = await keeper.registry.getAgentByToken(config.sageToken);
     if (!sage || sage.owner !== selected.recipient || sage.status !== "Active" ||
         sage.uri !== cardUrl.href || sage.cardHash !== config.sageCardHash) throw new CommerceError("SAGE_COMMERCE_IDENTITY_UNVERIFIED");
     const raw = await readPublicCard(cardUrl);

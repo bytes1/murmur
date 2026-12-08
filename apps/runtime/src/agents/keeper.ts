@@ -105,6 +105,7 @@ function seconds(
 
 export function parseTrustConfig(env: Record<string, string | undefined>) {
   const { owner } = readConcordiumConfig(env);
+  const scheduledMaxAgeSeconds = 25_200;
   const ttl = seconds(env, "AGENT_ATTESTATION_TTL_SECONDS", 57_600, 120, 172_800);
   const defaultRenewal = Math.max(30, Math.min(32_400, Math.floor(ttl / 2)));
   const renewal = seconds(
@@ -117,13 +118,13 @@ export function parseTrustConfig(env: Record<string, string | undefined>) {
   const configuredMaxAge = seconds(
     env,
     "AGENT_VERIFICATION_MAX_AGE_SECONDS",
-    32_400,
+    scheduledMaxAgeSeconds,
     60,
     86_400,
   );
   // Prevent a stale legacy 300s/900s env override from marking badges EXPIRED between
-  // 7-hour trust refresh runs when running with the multi-hour attestation TTL.
-  const maxAge = ttl >= 32_400 ? Math.max(configuredMaxAge, 32_400) : configuredMaxAge;
+  // six-hour trust refresh runs when using the multi-hour attestation TTL.
+  const maxAge = ttl >= 32_400 ? Math.max(configuredMaxAge, scheduledMaxAgeSeconds) : configuredMaxAge;
   return {
     owner,
     ttl,

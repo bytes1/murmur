@@ -443,6 +443,14 @@ export class ConcordiumRegistry {
     };
   }
 
+  async getAgentByToken(tokenId: string): Promise<RegistryAgent | null> {
+    if (!token.test(tokenId) || BigInt(tokenId) > 2n ** 64n - 1n) throw new TrustFault("INVALID_REGISTRY_TOKEN");
+    await this.assertTestnet();
+    const agent = parseRegistryAgent(await this.call("agent_of", { token_id: tokenId }));
+    if (agent && agent.tokenId !== tokenId) throw new TrustFault("REGISTRY_TOKEN_MISMATCH");
+    return agent;
+  }
+
   async listAgentsByOwner(owner: string, limit = 100): Promise<RegistryAgent[]> {
     readOwner(owner);
     await this.assertTestnet();

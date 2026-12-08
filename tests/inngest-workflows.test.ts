@@ -260,7 +260,7 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
     expect(MARKET_CATEGORY_SCHEDULES.sports.cron).toBe("TZ=UTC 0 */4 * * *");
     expect(MARKET_CATEGORY_SCHEDULES.weather.cron).toBe("TZ=UTC 0 */6 * * *");
     expect(MARKET_CATEGORY_SCHEDULES.politics.cron).toBe("TZ=UTC 0 */12 * * *");
-    expect(TRUST_REFRESH_CRON).toBe("TZ=UTC 0 */7 * * *");
+    expect(TRUST_REFRESH_CRON).toBe("TZ=UTC 0 */6 * * *");
 
     expect(computeMinuteSlot(new Date("2026-12-07T04:27:45.000Z"), 15)).toBe("2026-12-07T04:15:00.000Z");
 

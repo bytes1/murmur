@@ -60,6 +60,7 @@ import {
 import {
   buildPublicAgentTrustSummary,
   createKeeper,
+  parseTrustConfig,
 } from "../apps/runtime/src/agents/keeper";
 import { createRuntimeApp } from "../apps/runtime/src/api/app";
 import { parseRuntimeConfig } from "../apps/runtime/src/config";
@@ -238,6 +239,23 @@ describe("Part 08 — Concordium TestNet config, MCP registry & CIS-8 external k
         registered_at: "2026-12-06T08:42:14.604+00:00",
       }),
     ).toThrow("INVALID_REGISTRY_RESPONSE");
+  });
+
+  it("looks up native service registrations using their canonical token record", async () => {
+    const request = vi.fn(async (body: string) => {
+      expect(JSON.parse(body).params).toEqual({ name: "agent_of", arguments: { token_id: "2023", network: "testnet" } });
+      return { jsonrpc: "2.0", id: 1, result: { isError: false, content: [{ type: "text",
+        text: JSON.stringify({ network: "testnet", token_id: "2023", token_address: "JyP9YFGAtZaPtJzCG2279",
+          owner_account: TEST_CONCORDIUM_OWNER, agent_uri: `${DEPLOYED_ORIGIN}/agents/sage/v1/agent-card.json`,
+          status: "Active", metadata_hash_hex: "b".repeat(64), registered_at: "2026-12-08T10:25:45.033+00:00" }) }] } };
+    });
+    const registry = new ConcordiumRegistry(request);
+    vi.spyOn(registry, "assertTestnet").mockResolvedValue({ blockHash: "a".repeat(64), blockHeight: 51833186 });
+    await expect(registry.getAgentByToken("2023")).resolves.toMatchObject({
+      tokenId: "2023", status: "Active", owner: TEST_CONCORDIUM_OWNER, cardHash: "b".repeat(64),
+    });
+    await expect(registry.getAgentByToken("18446744073709551616")).rejects.toThrow("INVALID_REGISTRY_TOKEN");
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it("validates CIS-8 canonical bytes, Ed25519 key-binding proof, and MCP builder outputs", async () => {
@@ -723,6 +741,13 @@ describe("Part 08 — Solana AgentAttestation monotonic revisions, key separatio
 });
 
 describe("Part 08 — Least-privilege capability matrix, Keeper, revocation & Part 07 workflow gating", () => {
+  it("keeps seven-hour verification freshness on the scheduled cadence and respects a short attestation profile", () => {
+    expect(parseTrustConfig({})).toMatchObject({ maxAge: 25_200, ttl: 57_600, renewal: 28_800 });
+    expect(parseTrustConfig({ AGENT_VERIFICATION_MAX_AGE_SECONDS: "900" }).maxAge).toBe(25_200);
+    expect(parseTrustConfig({ AGENT_VERIFICATION_MAX_AGE_SECONDS: "900", AGENT_ATTESTATION_TTL_SECONDS: "1800" }).maxAge)
+      .toBe(900);
+  });
+
   it("enforces exact capability matrix across all 7 execution agents and denies supporting services", async () => {
     const derived = deriveAllExecutionAgentPublicKeys(TEST_SEED_BASE64, 1);
     const cardsById = new Map<string, string>();

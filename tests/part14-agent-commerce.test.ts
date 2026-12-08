@@ -1010,7 +1010,7 @@ describe("Part 14: Concordium x402 agent commerce & service economy", () => {
         },
       })),
       verifyWalletBinding: vi.fn(async () => ({ bound: true, ownerAccountMatched: true, tokenId: "11" })),
-      registry: { listAgentsByOwner: vi.fn(async () => []) },
+      registry: { getAgentByToken: vi.fn(async () => null) },
     } as unknown as Keeper;
 
     const identity = createCommerceIdentity(config, runtime, keeper, boot);
@@ -1057,7 +1057,7 @@ describe("Part 14: Concordium x402 agent commerce & service economy", () => {
         },
       })),
       verifyWalletBinding: vi.fn(async () => ({ bound: true, ownerAccountMatched: true, tokenId: "11" })),
-      registry: { listAgentsByOwner: vi.fn(async () => []) },
+      registry: { getAgentByToken: vi.fn(async () => null) },
     } as unknown as Keeper;
     const missingSageIdentity = createCommerceIdentity(missingSageConfig, runtime, activeAtlasKeeper, boot);
     await expect(missingSageIdentity.verifyParticipants()).rejects.toThrowError("SAGE_REGISTRY_IDENTITY_REQUIRED");
