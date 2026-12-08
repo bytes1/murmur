@@ -1,7 +1,7 @@
 import { cron, NonRetriableError } from "inngest";
 import { z } from "zod";
 import { runAttributedResearch } from "../workflows/research";
-import { CommerceError } from "../commerce/config";
+import { CommerceError, SAGE_SERVICE } from "../commerce/config";
 import { linkPaidResearch } from "../commerce/repository";
 import {
   evaluateStagePolicy,
@@ -343,6 +343,9 @@ export async function executeMarketCycle(params: {
         const orderedCandidates = categoryOrder.flatMap((cat) =>
           events.filter((candidate) => candidate.category === cat),
         );
+        const paidResearch = claimed.stage === "qa" && claimed.canExecuteFinancial &&
+          ctx.env?.AGENT_RESEARCH_MODE?.trim() === "paid";
+        let skippedTerminalPurchase = false;
         for (const candidate of orderedCandidates) {
           const parsed = eventSchema.safeParse(candidate);
           if (!parsed.success) continue;
@@ -363,6 +366,28 @@ export async function executeMarketCycle(params: {
               },
             },
           });
+          if (existingEvent && paidResearch) {
+            const payment = await ctx.db.prisma.commerceRequest.findUnique({
+              where: { buyerAgentId_serviceId_serviceVersion_sourceEventId: {
+                buyerAgentId: SAGE_SERVICE.buyerAgentId, serviceId: SAGE_SERVICE.id,
+                serviceVersion: SAGE_SERVICE.version, sourceEventId: existingEvent.id,
+              } },
+              select: { status: true, transactionHash: true },
+            });
+            if (payment?.status === "PAYMENT_FAILED" || (payment?.status === "EXPIRED" && payment.transactionHash)) {
+              skippedTerminalPurchase = true;
+              continue;
+            }
+          }
+          if (existingEvent) {
+            const storedEvent = eventSchema.safeParse(existingEvent.rawPayloadJson);
+            if (!storedEvent.success) continue;
+            try {
+              validateEvent(storedEvent.data, ctx.workflowConfig, now());
+            } catch {
+              continue;
+            }
+          }
           const stored =
             existingEvent ??
             (await ctx.db.prisma.sourceEvent.upsert({
@@ -405,7 +430,7 @@ export async function executeMarketCycle(params: {
           };
         }
 
-        const reason = faults[0] ?? "NO_ELIGIBLE_EVENT";
+        const reason = faults[0] ?? (skippedTerminalPurchase ? "PAID_RESEARCH_CANDIDATES_EXHAUSTED" : "NO_ELIGIBLE_EVENT");
         const nextProgress: SlotProgress = { ...progress, reason };
         await updateSlotRecord(ctx, claimed.taskId, "NO_ELIGIBLE_EVENT", nextProgress, {
           agentId: "echo",

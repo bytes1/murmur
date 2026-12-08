@@ -179,6 +179,13 @@ function createFakeStore() {
       },
     },
     commerceRequest: {
+      findUnique: async ({ where }: { where: { buyerAgentId_serviceId_serviceVersion_sourceEventId: {
+        buyerAgentId: string; serviceId: string; serviceVersion: string; sourceEventId: string;
+      } } }) => {
+        const terms = where.buyerAgentId_serviceId_serviceVersion_sourceEventId;
+        return [...researchPayments.values()].find((row) =>
+          Object.entries(terms).every(([key, value]) => row[key] === value)) ?? null;
+      },
       updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
         const row = researchPayments.get(String(where.id));
         if (!row || Object.entries(where).some(([key, value]) => key === "finalizedAt" ? !row[key] : row[key] !== value)) return { count: 0 };
@@ -403,6 +410,34 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
     const store = createFakeStore();
     const nowDate = new Date("2026-12-07T18:05:00.000Z");
     const { event } = await makeValidCandidateEvent(nowDate.getTime());
+    const expiredEvent = {
+      ...event,
+      eventId: event.eventId.replace("BTC/USD", "ETH/USD"),
+      subject: "ETH/USD",
+      sourceIdentifier: "ETH-USD",
+      title: "Expired ETH checkout",
+      reference: { ...event.reference, sourceUrl: event.reference.sourceUrl.replace("BTC-USD", "ETH-USD") },
+      historicalCheck: { ...event.historicalCheck, sourceUrl: event.historicalCheck.sourceUrl.replace("BTC-USD", "ETH-USD") },
+    };
+    store.sourceEvents.set("expired-source", { id: "expired-source", providerId: expiredEvent.providerId,
+      externalEventId: expiredEvent.eventId, rawPayloadJson: expiredEvent });
+    store.researchPayments.set("expired-purchase", { id: "expired-purchase", sourceEventId: "expired-source",
+      buyerAgentId: "atlas", serviceId: "sage-research", serviceVersion: "1", status: "EXPIRED",
+      transactionHash: "c".repeat(64) });
+    const staleEvent = {
+      ...event,
+      eventId: event.eventId.replace("BTC/USD", "SOL/USD"),
+      subject: "SOL/USD",
+      sourceIdentifier: "SOL-USD",
+      title: "SOL event with an old stored observation",
+      reference: { ...event.reference, sourceUrl: event.reference.sourceUrl.replace("BTC-USD", "SOL-USD") },
+      historicalCheck: { ...event.historicalCheck, sourceUrl: event.historicalCheck.sourceUrl.replace("BTC-USD", "SOL-USD") },
+    };
+    store.sourceEvents.set("stale-source", { id: "stale-source", providerId: staleEvent.providerId,
+      externalEventId: staleEvent.eventId, rawPayloadJson: { ...staleEvent,
+        reference: { ...staleEvent.reference, observedAtUtc: new Date(nowDate.getTime() - 11 * 60_000).toISOString() },
+        historicalCheck: { ...staleEvent.historicalCheck, observedAtUtc: new Date(nowDate.getTime() - 15 * 60_000).toISOString() },
+      } });
     const payment = { requestId: "fixture-paid-research", reportHash: "a".repeat(64), transactionHash: "b".repeat(64) };
     const paidAssessment = { suitable: true, confidenceBps: 7800, summary: "Paid Coinbase research.", uncertainties: [] };
     const commerce = {
@@ -464,7 +499,7 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
         keeper: {} as never,
         finance,
         model,
-        providers: { pyth: null, exchange: { id: "coinbase-exchange", discoverEvents: vi.fn(async () => [event]) }, weather: null } as never,
+        providers: { pyth: null, exchange: { id: "coinbase-exchange", discoverEvents: vi.fn(async () => [expiredEvent, staleEvent, event]) }, weather: null } as never,
         oracleService: {} as never,
         qaOperatorExecutionAllowed: true,
         releaseGates: {
@@ -527,6 +562,8 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
     expect(finance.fund).toHaveBeenCalledTimes(1);
     expect(finance.publish).toHaveBeenCalledTimes(1);
     expect(commerce.authorize).toHaveBeenCalledTimes(1);
+    expect(commerce.authorize.mock.calls[0]?.[0]).toBe(`source:${(await hashCanonicalJson(event.eventId)).sha256}`);
+    expect(store.researchPayments.get("expired-purchase")?.status).toBe("EXPIRED");
     expect(model.propose).toHaveBeenCalledExactlyOnceWith(event, paidAssessment, expect.any(Number));
     expect(store.researchPayments.get(payment.requestId)?.status).toBe("SERVICE_CONSUMED");
     expect([...store.proposals.values()][0]?.paidResearchRequestId).toBe(payment.requestId);
