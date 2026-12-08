@@ -1,6 +1,8 @@
 import { cron, NonRetriableError } from "inngest";
 import { z } from "zod";
 import { runAttributedResearch } from "../workflows/research";
+import { CommerceError } from "../commerce/config";
+import { linkPaidResearch } from "../commerce/repository";
 import {
   evaluateStagePolicy,
   hashCanonicalJson,
@@ -36,10 +38,12 @@ import {
   type MarketCycleEventData,
 } from "./client";
 import { withInngestContext, type InngestRuntimeContext } from "./context";
+import { purchaseWorkflowResearch, workflowCommerce } from "./paid-research";
 
 export interface MarketCycleStepTools {
   run<T>(id: string, fn: () => Promise<T> | T): Promise<T>;
   sendEvent(id: string, payload: unknown): Promise<unknown>;
+  sleep(id: string, duration: string): Promise<unknown>;
 }
 
 const slotProgressSchema = z
@@ -61,6 +65,7 @@ const slotProgressSchema = z
         evidenceHashes: z.array(z.string()),
         freshness: z.literal("verified"),
         assessment: researchSchema,
+        commerce: z.object({ requestId: z.string(), reportHash: z.string(), transactionHash: z.string() }).optional(),
       })
       .optional(),
     draft: atlasSchema.optional(),
@@ -117,8 +122,9 @@ async function updateSlotRecord(
     readonly activityType?: string;
     readonly marketId?: string | null;
   } = {},
+  existingTransaction?: Prisma.TransactionClient,
 ) {
-  await ctx.db.prisma.$transaction(async (tx) => {
+  const write = async (tx: Prisma.TransactionClient) => {
     await tx.agentTask.update({
       where: { id: taskId },
       data: {
@@ -151,7 +157,9 @@ async function updateSlotRecord(
         },
       });
     }
-  });
+  };
+  if (existingTransaction) await write(existingTransaction);
+  else await ctx.db.prisma.$transaction(write);
 }
 
 export interface MarketCycleResult {
@@ -426,8 +434,27 @@ export async function executeMarketCycle(params: {
     }
   }
 
-  // Step 3: Sage researches the selected future event (existing internal research flow).
+  // Step 3: Sage researches the selected future event, with paid research for authorized QA jobs.
   if (!progress.research) {
+    const paid = claimed.stage === "qa" && claimed.canExecuteFinancial &&
+      await params.step.run("select-research-mode", () => runWithCtx(ctxOpts, async (ctx) =>
+        ctx.env?.AGENT_RESEARCH_MODE?.trim() === "paid"));
+    let purchased: Awaited<ReturnType<typeof purchaseWorkflowResearch>> | undefined;
+    if (paid) {
+      try {
+        await params.step.run("record-paid-research-start", () => runWithCtx(ctxOpts, (ctx) =>
+          recordPhaseActivity(ctx, claimed.taskId, progress, "research.started", "sage", "echo")));
+        purchased = await purchaseWorkflowResearch(params.step, (fn) => runWithCtx(ctxOpts, (ctx) => fn(workflowCommerce(ctx))),
+          claimed.taskId, progress.sourceEventId!);
+      } catch (error) {
+        if (!(error instanceof CommerceError || error instanceof WorkflowBlocked)) throw error;
+        const reason = /^[A-Z0-9_]{1,80}$/.test(error.code) ? error.code : "PAID_RESEARCH_FAILED";
+        await params.step.run("record-paid-research-stop", () => runWithCtx(ctxOpts, (ctx) =>
+          updateSlotRecord(ctx, claimed.taskId, "FAILED", { ...progress, reason }, { agentId: "sage", reason, completed: true })));
+        return { taskId: claimed.taskId, slotKey: claimed.slotKey, slotIso: claimed.slotIso, stage: claimed.stage,
+          status: "FAILED", duplicate: false, sourceEventId: progress.sourceEventId, reason };
+      }
+    }
     const researched = await params.step.run("sage-research", async () =>
       runWithCtx(ctxOpts, async (ctx) => {
         if (!ctx.model) {
@@ -438,20 +465,18 @@ export async function executeMarketCycle(params: {
         });
         const event = eventSchema.parse(source.rawPayloadJson);
         validateEvent(event, ctx.workflowConfig, now());
-        await recordPhaseActivity(ctx, claimed.taskId, progress, "research.started", "sage", "echo");
-        const { assessment, model } = await runAttributedResearch(ctx.model, event);
-        const research = {
+        if (!purchased) await recordPhaseActivity(ctx, claimed.taskId, progress, "research.started", "sage", "echo");
+        const research = purchased ?? {
           id: `research:${source.id}:1`,
-          model,
           promptVersion: POLICY_VERSION,
           researchedAtUtc: now().toISOString(),
           sourceReferences: [event.reference.sourceUrl, event.historicalCheck.sourceUrl],
           evidenceHashes: [event.reference.rawBytesSha256, event.historicalCheck.rawBytesSha256],
           freshness: "verified" as const,
-          assessment,
+          ...await runAttributedResearch(ctx.model, event, ctx.workflowConfig, now()),
         };
         const nextProgress: SlotProgress = { ...progress, research };
-        if (!assessment.suitable) {
+        if (!research.assessment.suitable) {
           await updateSlotRecord(ctx, claimed.taskId, "RESEARCH_UNSUITABLE", {
             ...nextProgress,
             reason: "RESEARCH_UNSUITABLE",
@@ -490,6 +515,9 @@ export async function executeMarketCycle(params: {
   if (!progress.proposalId) {
     const proposed = await params.step.run("atlas-propose-and-sentinel-validate", async () =>
       runWithCtx(ctxOpts, async (ctx) => {
+        const stored = await ctx.db.prisma.agentTask.findUnique({ where: { id: claimed.taskId }, select: { resultJson: true } });
+        const persisted = slotProgressSchema.safeParse(stored?.resultJson);
+        if (persisted.success && persisted.data.proposalId) return { approved: true as const, progress: persisted.data };
         if (!ctx.model) throw new NonRetriableError("AI_CREDENTIALS_REQUIRED");
         const source = await ctx.db.prisma.sourceEvent.findUniqueOrThrow({
           where: { id: progress.sourceEventId! },
@@ -508,7 +536,7 @@ export async function executeMarketCycle(params: {
           await recordPhaseActivity(ctx, claimed.taskId, progress, "proposal.validation_started", "sentinel", "atlas");
           const validated = await validateProposal(event, draft, ctx.workflowConfig, now());
 
-          const createdProposal = await ctx.db.prisma.$transaction(async (tx) => {
+          const nextProgress = await ctx.db.prisma.$transaction(async (tx) => {
             const prior = await tx.marketProposal.findFirst({
               where: {
                 OR: [{ sourceEventId: source.id }, { canonicalKey: validated.canonicalKey }],
@@ -536,8 +564,12 @@ export async function executeMarketCycle(params: {
                 mechanismRationale: validated.mechanismRationale,
                 policyVersion: POLICY_VERSION,
                 status: "APPROVED",
+                ...(progress.research?.commerce ? { paidResearchRequestId: progress.research.commerce.requestId } : {}),
               },
             });
+            if (progress.research?.commerce) {
+              await linkPaidResearch(tx, source.id, created.id, progress.research.commerce);
+            }
             await tx.agentDecision.create({
               data: {
                 agentId: "sentinel",
@@ -548,19 +580,12 @@ export async function executeMarketCycle(params: {
                 policyApproved: true,
               },
             });
-            return created;
-          });
-
-          const nextProgress: SlotProgress = {
-            ...progress,
-            draft,
-            proposalId: createdProposal.id,
-            observationAtUtc: source.observationAtUtc.toISOString(),
-            tradingEndAtUtc: source.tradingEndAtUtc.toISOString(),
-          };
-          await updateSlotRecord(ctx, claimed.taskId, "APPROVED", nextProgress, {
-            agentId: "sentinel",
-            activityType: "market.approved",
+            const advanced: SlotProgress = { ...progress, draft, proposalId: created.id,
+              observationAtUtc: source.observationAtUtc.toISOString(), tradingEndAtUtc: source.tradingEndAtUtc.toISOString() };
+            await updateSlotRecord(ctx, claimed.taskId, "APPROVED", advanced, {
+              agentId: "sentinel", activityType: "market.approved",
+            }, tx);
+            return advanced;
           });
           return { approved: true as const, progress: nextProgress };
         } catch (error) {
@@ -812,6 +837,7 @@ export function createCategoryMarketCycleFunction(
           step.run(id, fn) as unknown as Promise<T>,
         sendEvent: (id: string, payload: unknown) =>
           step.sendEvent(id, payload as never),
+        sleep: (id, duration) => step.sleep(id, duration),
       };
       const eventNow = typeof event?.ts === "number" && Number.isFinite(event.ts)
         ? new Date(event.ts)
@@ -856,6 +882,7 @@ export function createMarketCycleFunction(
           step.run(id, fn) as unknown as Promise<T>,
         sendEvent: (id: string, payload: unknown) =>
           step.sendEvent(id, payload as never),
+        sleep: (id, duration) => step.sleep(id, duration),
       };
       return executeMarketCycle({
         eventData: isCron

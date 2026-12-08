@@ -212,6 +212,7 @@ export async function executeEnsureActiveMarket(params: {
         params.step.run(`watchdog-${category}-${id}`, fn),
       sendEvent: (id: string, payload: unknown) =>
         params.step.sendEvent(`watchdog-${category}-${id}`, payload),
+      sleep: (id, duration) => params.step.sleep(`watchdog-${category}-${id}`, duration),
     };
 
     try {
@@ -296,6 +297,7 @@ export function createActiveMarketWatchdogFunction(
           step.run(id, fn) as unknown as Promise<T>,
         sendEvent: (id: string, payload: unknown) =>
           step.sendEvent(id, payload as never),
+        sleep: (id, duration) => step.sleep(id, duration),
       };
       return executeEnsureActiveMarket({
         eventData: isCron

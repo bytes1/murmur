@@ -43,6 +43,7 @@ import { getPublicEnv } from "@/lib/env";
 import { getCitizenConfigById } from "@/features/village/config/agent-registry";
 import { getHubById } from "@/features/village/config/hub-registry";
 import { AgentIdentityBadge } from "./agent-identity-badge";
+import { ConcordiumOracleRecord } from "@/features/oracle/concordium-receipt";
 import { TraderPerformance } from "./trader-performance";
 
 interface RuntimeAgentRecord {
@@ -756,6 +757,7 @@ export function AgentEmbassy() {
                         ) : null}
                       </div>
                       {(agent.id === "bull" || agent.id === "bear") && <TraderPerformance agentId={agent.id} wallet={wallet} />}
+                      {["oracle-alpha", "oracle-beta", "oracle-gamma"].includes(agent.id) && <ConcordiumOracleRecord agentId={agent.id} />}
                       <AgentActivity id={agent.id} />
                       {agent.id === "atlas" && <CommercePanel view="atlas" />}
                     </CardContent>

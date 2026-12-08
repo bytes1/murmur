@@ -15,7 +15,7 @@ import type { MurmurDurableScheduler } from "../scheduler/boss";
 import { MURMUR_QUEUES } from "../scheduler/boss";
 import type { WorkflowConfig } from "./config";
 import { createResearchModel, runAttributedResearch, type ResearchModel } from "./research";
-import { commerceActivity } from "../commerce/repository";
+import { linkPaidResearch } from "../commerce/repository";
 import {
   atlasSchema, eventSchema, POLICY_VERSION, PolicyRejection, researchSchema, WorkflowBlocked,
   validateEvent, validateProposal,
@@ -231,7 +231,7 @@ export function createMarketWorkflow(deps: WorkflowDependencies) {
               id: `research:${sourceEventId}:1`, promptVersion: POLICY_VERSION,
               researchedAtUtc: now().toISOString(), sourceReferences: [event.reference.sourceUrl, event.historicalCheck.sourceUrl],
               evidenceHashes: [event.reference.rawBytesSha256, event.historicalCheck.rawBytesSha256], freshness: "verified" as const,
-              ...await runAttributedResearch(model, event) };
+              ...await runAttributedResearch(model, event, config, now()) };
             if (!await advance(task, "RESEARCHED", "sage", "research.completed", { ...progress, research })) return;
             break;
           }
@@ -262,13 +262,7 @@ export function createMarketWorkflow(deps: WorkflowDependencies) {
               } });
               result.proposalId = created.id;
               if (progress.research?.commerce) {
-                const paid = progress.research.commerce;
-                const claim = await tx.commerceRequest.updateMany({ where: { id: paid.requestId, sourceEventId,
-                  status: "SERVICE_DELIVERED", finalizedAt: { not: null }, reportHash: paid.reportHash,
-                  transactionHash: paid.transactionHash }, data: { status: "SERVICE_CONSUMED" } });
-                if (!claim.count) throw new WorkflowBlocked("PAID_RESEARCH_LINK_INVALID");
-                const receipt = await tx.commerceRequest.findUniqueOrThrow({ where: { id: paid.requestId } });
-                await commerceActivity(tx, receipt, "report_consumed", "atlas", created.id);
+                await linkPaidResearch(tx, sourceEventId, created.id, progress.research.commerce);
               }
               await tx.agentDecision.create({ data: { agentId: "sentinel", decisionType: "market.validation", action: "APPROVE",
                 rationale: proposal.mechanismRationale, estimatedProbBps: proposal.draft.initialProbabilityBps, policyApproved: true } });

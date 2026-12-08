@@ -1,11 +1,22 @@
 import { Prisma, type MurmurDatabase } from "@murmur/database";
 import { CommerceError, purchaseConfig, SAGE_SERVICE, type CommerceConfig } from "./config";
+import { WorkflowBlocked } from "../workflows/proposals";
 
 type Db = MurmurDatabase["prisma"];
 export type CommerceRow = NonNullable<Awaited<ReturnType<Db["commerceRequest"]["findUnique"]>>>;
 export const activePayments = ["BUDGET_RESERVED", "PAYMENT_SIGNED", "PAYMENT_VERIFYING", "SETTLEMENT_PENDING", "RECONCILIATION_REQUIRED"];
 export const purchased = ["PAYMENT_FINALIZED", "PAID_AWAITING_DELIVERY", "SERVICE_DELIVERED", "SERVICE_CONSUMED"];
 export const utcStart = (now = new Date()) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+
+export async function linkPaidResearch(tx: Prisma.TransactionClient, sourceEventId: string, proposalId: string,
+  paid: { requestId: string; reportHash: string; transactionHash: string }) {
+  const claim = await tx.commerceRequest.updateMany({ where: { id: paid.requestId, sourceEventId,
+    stage: "qa", status: "SERVICE_DELIVERED", finalizedAt: { not: null }, reportHash: paid.reportHash,
+    transactionHash: paid.transactionHash }, data: { status: "SERVICE_CONSUMED" } });
+  if (!claim.count) throw new WorkflowBlocked("PAID_RESEARCH_LINK_INVALID");
+  const receipt = await tx.commerceRequest.findUniqueOrThrow({ where: { id: paid.requestId } });
+  await commerceActivity(tx, receipt, "report_consumed", "atlas", proposalId);
+}
 
 export function assertBudget(amount: bigint, balance: bigint, spent: bigint, maximum: bigint, daily: bigint) {
   if (amount <= 0n || amount > maximum) throw new CommerceError("SERVICE_PAYMENT_LIMIT");

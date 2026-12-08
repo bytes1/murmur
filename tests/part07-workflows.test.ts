@@ -10,7 +10,7 @@ import { HttpSolanaRpcClient } from "@murmur/solana/client";
 import { Keypair, SolanaTransactionManager, type TransactionIntentStore } from "@murmur/solana/server";
 import { parseWorkflowConfig } from "../apps/runtime/src/workflows/config";
 import { checkAutonomousReadiness, checkBudget } from "../apps/runtime/src/workflows/finance";
-import { createStructuredResearchModel } from "../apps/runtime/src/workflows/research";
+import { createStructuredResearchModel, runAttributedResearch } from "../apps/runtime/src/workflows/research";
 import { questionTemplates, validateProposal } from "../apps/runtime/src/workflows/proposals";
 import { createMarketWorkflow, discoverFutureEvents, type FinancialWorkflow } from "../apps/runtime/src/workflows";
 import { MURMUR_QUEUES } from "../apps/runtime/src/scheduler/boss";
@@ -98,6 +98,21 @@ describe("Part 07 future-event providers", () => {
 });
 
 describe("Part 07 model and deterministic gates", () => {
+  it("requires valid recent crypto evidence without calling a forecast model", async () => {
+    const event = await sample();
+    const model = { id: "fixture/model", research: vi.fn(), propose: vi.fn() };
+    await expect(runAttributedResearch(model, event, settings, now)).resolves.toMatchObject({
+      model: "policy/crypto-source-v1", assessment: { suitable: true },
+    });
+    await expect(runAttributedResearch(model, { ...event, referenceKind: "forecast" }, settings, now))
+      .rejects.toThrow("INVALID_CRYPTO_SOURCE");
+    await expect(runAttributedResearch(model, { ...event, reference: { ...event.reference, sourceUrl: "https://example.org/candles" } }, settings, now))
+      .rejects.toThrow("INVALID_CRYPTO_SOURCE");
+    await expect(runAttributedResearch(model, event, settings, new Date(event.tradingEndAtUtc)))
+      .rejects.toThrow("EVENT_TOO_LATE");
+    expect(model.research).not.toHaveBeenCalled();
+  });
+
   it("uses AI SDK object outputs and rejects malformed or privileged model fields", async () => {
     const event = await sample();
     const research = { suitable: true, confidenceBps: 6000, summary: "The candle boundary has a confirmed source.", uncertainties: [] };

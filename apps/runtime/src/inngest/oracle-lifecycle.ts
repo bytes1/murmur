@@ -12,6 +12,8 @@ import {
   type OracleMarketScheduledData,
 } from "./client";
 import { withInngestContext, type InngestRuntimeContext } from "./context";
+import { reconcileConcordiumReceipts } from "../reputation/sweep";
+import { workflowCommerce } from "./paid-research";
 
 export interface OracleLifecycleStepTools {
   run<T>(id: string, fn: () => Promise<T> | T): Promise<T>;
@@ -527,7 +529,15 @@ export function createOracleSweepFunction(
         );
       }
 
-      return { scanned: candidates.length };
+      const [concordium, commerce] = await Promise.all([
+        step.run("reconcile-concordium-receipts", async () =>
+          (deps.withContext ?? withInngestContext)({}, reconcileConcordiumReceipts)),
+        step.run("reconcile-concordium-x402-payments", async () =>
+          (deps.withContext ?? withInngestContext)({}, async (ctx) =>
+            ctx.runtime.appStage === "qa" && ctx.env?.AGENT_RESEARCH_MODE?.trim() === "paid"
+              ? workflowCommerce(ctx).recoverSubmitted() : 0)),
+      ]);
+      return { scanned: candidates.length, concordium, commerce };
     },
   );
 }

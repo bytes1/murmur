@@ -23,6 +23,24 @@ import {
   type OracleSnapshot,
 } from "../apps/runtime/src/inngest";
 import { WorkflowBlocked } from "../apps/runtime/src/workflows/proposals";
+import { purchaseWorkflowResearch } from "../apps/runtime/src/inngest/paid-research";
+
+it("holds the Inngest market until a single Concordium purchase delivers the verified report", async () => {
+  const { marketStep, sleeps } = makeStepTools();
+  const report = { id: "verified-research" };
+  const service = {
+    authorize: vi.fn().mockResolvedValue({ requestId: "purchase-1" }),
+    run: vi.fn().mockResolvedValue(undefined),
+    purchaseStatus: vi.fn().mockResolvedValueOnce({ status: "SETTLEMENT_PENDING" }).mockResolvedValueOnce({ status: "SERVICE_DELIVERED" }),
+    consume: vi.fn().mockResolvedValue(report),
+    recoverSubmitted: vi.fn(),
+  };
+  expect(await purchaseWorkflowResearch(marketStep, (fn) => fn(service), "weather-slot", "source-event")).toBe(report);
+  expect(service.authorize).toHaveBeenCalledExactlyOnceWith("source-event", "weather-slot");
+  expect(service.run.mock.calls).toEqual([["purchase-1", "weather-slot"], ["purchase-1", "weather-slot"]]);
+  expect(service.consume).toHaveBeenCalledExactlyOnceWith("source-event");
+  expect(sleeps).toEqual([{ id: "wait-concordium-research-0", until: "45s" }]);
+});
 
 async function makeValidCandidateEvent(nowMs: number) {
   const observationMs = Math.ceil((nowMs + 450_000) / 900_000) * 900_000;
@@ -67,12 +85,14 @@ function createFakeStore() {
   const sourceEvents = new Map<string, Record<string, unknown>>();
   const proposals = new Map<string, Record<string, unknown>>();
   const activities = new Map<string, Record<string, unknown>>();
+  const researchPayments = new Map<string, Record<string, unknown>>();
   const decisions: Record<string, unknown>[] = [];
   let idCounter = 1;
 
   const prisma = {
     $transaction: async <T>(fn: (tx: typeof prisma) => Promise<T>) => fn(prisma),
     agentTask: {
+      findUnique: async ({ where }: { where: { id: string } }) => tasks.get(where.id) ?? null,
       upsert: async ({
         where,
         create,
@@ -158,6 +178,15 @@ function createFakeStore() {
         return data;
       },
     },
+    commerceRequest: {
+      updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+        const row = researchPayments.get(String(where.id));
+        if (!row || Object.entries(where).some(([key, value]) => key === "finalizedAt" ? !row[key] : row[key] !== value)) return { count: 0 };
+        researchPayments.set(String(where.id), { ...row, ...data });
+        return { count: 1 };
+      },
+      findUniqueOrThrow: async ({ where }: { where: { id: string } }) => researchPayments.get(where.id),
+    },
     activityEvent: {
       upsert: async ({ where, create }: { where: { eventId: string }; create: Record<string, unknown> }) => {
         if (!activities.has(where.eventId)) activities.set(where.eventId, create);
@@ -173,6 +202,7 @@ function createFakeStore() {
     proposals,
     activities,
     decisions,
+    researchPayments,
   };
 }
 
@@ -196,6 +226,9 @@ function makeStepTools(opts: {
     async sendEvent(id: string, payload: unknown) {
       sentEvents.push({ id, payload });
       return { ids: ["evt_1"] };
+    },
+    async sleep(id: string, duration: string) {
+      sleeps.push({ id, until: duration });
     },
   };
 
@@ -267,10 +300,10 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
     const model = {
       id: "google/gemini-test",
       research: vi.fn(async () => ({
-        suitable: true,
-        confidenceBps: 7500,
-        summary: "Verified Coinbase 5m BTC-USD close.",
-        uncertainties: ["Intraday volatility"],
+        suitable: false,
+        confidenceBps: 2500,
+        summary: "No forecast available.",
+        uncertainties: ["Only historical prices given."],
       })),
       propose: vi.fn(async () => ({
         question: questionTemplates(event).GT,
@@ -285,7 +318,7 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
 
     const withContext: typeof import("../apps/runtime/src/inngest").withInngestContext = async (_opts, fn) =>
       fn({
-        env: {},
+        env: { AGENT_RESEARCH_MODE: "paid" },
         repoRoot: ".",
         runtime: { appStage: "qa", autonomousExecutionEnabled: false } as never,
         workflowConfig: parseWorkflowConfig({ ENABLE_EVENT_DISCOVERY: "true" }),
@@ -335,8 +368,12 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
     expect(qaResult.reason).toBe("FINANCIAL_EXECUTION_DISABLED");
     expect(qaResult.proposalId).toBeTruthy();
     expect(store.proposals.size).toBe(1);
+    expect(model.research).not.toHaveBeenCalled();
+    expect(model.propose).toHaveBeenCalledWith(event, expect.objectContaining({ suitable: true,
+      summary: expect.stringContaining("Coinbase Exchange settlement rule") }), expect.any(Number));
     expect(finance.authorize).not.toHaveBeenCalled();
     expect(finance.create).not.toHaveBeenCalled();
+    expect(qaTools.ranSteps).not.toContain("authorize-concordium-research");
     expect(qaTools.sentEvents).toHaveLength(0);
     const workflowEvents = [...store.activities.values()].filter((event) =>
       (event.payloadJson as { workflowId: string }).workflowId === qaResult.taskId);
@@ -366,6 +403,22 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
     const store = createFakeStore();
     const nowDate = new Date("2026-12-07T18:05:00.000Z");
     const { event } = await makeValidCandidateEvent(nowDate.getTime());
+    const payment = { requestId: "fixture-paid-research", reportHash: "a".repeat(64), transactionHash: "b".repeat(64) };
+    const paidAssessment = { suitable: true, confidenceBps: 7800, summary: "Paid Coinbase research.", uncertainties: [] };
+    const commerce = {
+      authorize: vi.fn(async (sourceEventId: string) => {
+        store.researchPayments.set(payment.requestId, { ...payment, id: payment.requestId, sourceEventId, stage: "qa",
+          status: "SERVICE_DELIVERED", finalizedAt: nowDate, deliveredAt: nowDate, amountAtomic: 10_000n });
+        return { requestId: payment.requestId, status: "REQUESTED", jobId: null };
+      }),
+      run: vi.fn(async () => undefined),
+      purchaseStatus: vi.fn(async () => ({ status: "SERVICE_DELIVERED", reason: null, retryAt: null })),
+      consume: vi.fn(async () => ({ id: payment.requestId, model: "policy/crypto-source-v1", promptVersion: "part07-v1",
+        researchedAtUtc: nowDate.toISOString(), sourceReferences: [event.reference.sourceUrl, event.historicalCheck.sourceUrl],
+        evidenceHashes: [event.reference.rawBytesSha256, event.historicalCheck.rawBytesSha256],
+        freshness: "verified" as const, assessment: paidAssessment, commerce: payment })),
+      recoverSubmitted: vi.fn(),
+    };
 
     let reconcileResponse: "clear" | "unknown" | "failed" = "clear";
     const finance = {
@@ -398,13 +451,14 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
 
     const withContext: typeof import("../apps/runtime/src/inngest").withInngestContext = async (_opts, fn) =>
       fn({
-        env: {},
+        env: { AGENT_RESEARCH_MODE: "paid" },
         repoRoot: ".",
         runtime: { appStage: "qa", autonomousExecutionEnabled: false } as never,
         workflowConfig: parseWorkflowConfig({ ENABLE_EVENT_DISCOVERY: "true" }),
         oracleConfig: {} as never,
         tradingConfig: {} as never,
         db: store.db,
+        commerce,
         rpc: {} as never,
         boot: { mode: "verified_ready" } as never,
         keeper: {} as never,
@@ -472,6 +526,10 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
     expect(finance.create).toHaveBeenCalledTimes(1);
     expect(finance.fund).toHaveBeenCalledTimes(1);
     expect(finance.publish).toHaveBeenCalledTimes(1);
+    expect(commerce.authorize).toHaveBeenCalledTimes(1);
+    expect(model.propose).toHaveBeenCalledExactlyOnceWith(event, paidAssessment, expect.any(Number));
+    expect(store.researchPayments.get(payment.requestId)?.status).toBe("SERVICE_CONSUMED");
+    expect([...store.proposals.values()][0]?.paidResearchRequestId).toBe(payment.requestId);
     const fundingHandoffs = [...store.activities.values()].filter((event) => event.type === "market.funding_started");
     expect(fundingHandoffs).toHaveLength(1);
     expect(fundingHandoffs[0]).toMatchObject({ marketId: "mkt_devnet_01",

@@ -1,0 +1,10 @@
+{
+  "schema": "murmur.service-card.v1",
+  "agentId": "sage",
+  "network": "ccd:4221332d34e1694168c2a0c0b3fd0f27",
+  "receivingAccount": "2x4PQ5NMBpgm2iXXAmNvTdGHci6pEHmeUt3F7WSh2t16HRXQ8L",
+  "service": "sage-research",
+  "version": "1",
+  "capability": "SERVICE_PROVIDE",
+  "endpoint": "/api/services/sage/research"
+}

@@ -10,6 +10,7 @@ import {
   type NeonDatabaseConfig,
 } from "@murmur/database";
 import { SOLANA_DEVNET_GENESIS_HASH } from "@murmur/solana/client";
+import { readReputationLocation, type ReputationLocation } from "./reputation/location";
 import {
   decodeAndValidateMasterSeed,
   validateDerivationVersion,
@@ -30,6 +31,7 @@ export interface RuntimeConfig {
   readonly expectedDevnetGenesisHash: string;
   readonly agentMasterSeedBase64: string | null;
   readonly agentDerivationVersion: number;
+  readonly reputation?: ReputationLocation | null;
 }
 
 export function loadLocalEnvFallback(repoRoot: string): Record<string, string> {
@@ -154,5 +156,6 @@ export function parseRuntimeConfig(
     expectedDevnetGenesisHash,
     agentMasterSeedBase64: rawMasterSeed,
     agentDerivationVersion,
+    reputation: readReputationLocation(env),
   };
 }

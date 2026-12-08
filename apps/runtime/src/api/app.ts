@@ -29,6 +29,7 @@ import { createRpcGatewayHandler } from "./rpc-gateway";
 import { createPublicActivitySseStream, parseEventCursor } from "./sse";
 import { createHumanTradingApp, publicMarketWhere, marketReference, readMarketState } from "./human-trading";
 import { createTradingAnalyticsApp, marketTradeTotals } from "../trading/analytics";
+import { reputationRoutes } from "../reputation/routes";
 import type { TradingConfig } from "../trading/config";
 import { createTrustAndAdminRoutes } from "./trust-routes";
 import { readOracleState } from "./oracle-state";
@@ -103,6 +104,7 @@ export function createRuntimeApp(params: {
   if (params.demoRoutes) app.route("/api/admin/demo", params.demoRoutes);
   for (const route of params.commerceRoutes ?? []) app.route("/", route);
   if (params.externalRoutes) app.route("/", params.externalRoutes);
+  app.route("/", reputationRoutes(db, config));
   app.route("/api/analytics", createTradingAnalyticsApp(db, config, serverRpc, params.tradingConfig));
 
   const healthHandler = async (c: Context) => {
@@ -515,9 +517,11 @@ export function createRuntimeApp(params: {
       return c.json({ error: "Market not found" }, 404);
     }
 
-    const [live, initialPrice] = await Promise.all([readMarketState(engine, market).catch(() => null),
+    const [live, initialPrice, paidResearch] = await Promise.all([readMarketState(engine, market).catch(() => null),
       db.prisma.priceSnapshot.findFirst({ where: { marketId: market.id, capturedAtUtc: { gte: market.publishedAt! } },
-        orderBy: [{ capturedAtUtc: "asc" }, { id: "asc" }], select: { yesPriceBps: true, noPriceBps: true } })]);
+        orderBy: [{ capturedAtUtc: "asc" }, { id: "asc" }], select: { yesPriceBps: true, noPriceBps: true } }),
+      config.appStage === "qa" ? db.prisma.marketProposal.findUnique({ where: { id: market.proposalId },
+        select: { paidResearchRequestId: true } }).catch(() => null) : null]);
     return c.json({
       market: {
         id: market.id,
@@ -542,6 +546,7 @@ export function createRuntimeApp(params: {
         canonicalRulesText: market.proposal.canonicalRulesText,
         resolutionRules: market.proposal.resolutionRulesJson,
         sourceEvent: market.proposal.sourceEvent,
+        paidResearchRequestId: paidResearch?.paidResearchRequestId ?? null,
         initialPrice,
         tradingEndAtUtc: market.tradingEndAtUtc.toISOString(),
         observationAtUtc: market.observationAtUtc.toISOString(),

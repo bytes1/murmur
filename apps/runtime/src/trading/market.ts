@@ -6,7 +6,7 @@ export async function verifyGovernedMarket(rpc: HttpSolanaRpcClient, market: {
   stage: string; chainAddress: string; upstreamMarketId: string; marketRecordPda: string | null; authorityMode: string; authorityAddress: string;
   marketSeedHex: string; rulesHash: string; collateralMint: string; tradingEndAtUtc: Date; observationAtUtc: Date;
   proposal: { canonicalRulesText: string; resolutionRulesJson: unknown; selectedMechanism: string };
-}) {
+}, commitment: "confirmed" | "finalized" = "confirmed") {
   if (!/^[a-f0-9]{64}$/.test(market.marketSeedHex) || !/^[a-f0-9]{64}$/.test(market.rulesHash) ||
       market.authorityMode !== "PDA" || market.collateralMint !== PREDICT_DEVNET_CONFIG.collateralMint ||
       market.proposal.selectedMechanism !== "AMM") throw new Error("MARKET_INELIGIBLE");
@@ -14,7 +14,7 @@ export async function verifyGovernedMarket(rpc: HttpSolanaRpcClient, market: {
   const [address, bump] = deriveMarketRecordPda(seed);
   const [authority, authorityBump] = deriveMarketAuthorityPda(seed);
   if (market.marketRecordPda !== address.toBase58() || market.authorityAddress !== authority.toBase58()) throw new Error("MARKET_PDA_MISMATCH");
-  const [{ value }, rules] = await Promise.all([rpc.getAccountInfoBase64(address.toBase58()),
+  const [{ value }, rules] = await Promise.all([rpc.getAccountInfoBase64(address.toBase58(), commitment),
     hashCanonicalJson(market.proposal.resolutionRulesJson as CanonicalJsonValue)]);
   if (value?.owner !== MURMUR_PROGRAM_ID || rules.sha256 !== market.rulesHash || rules.canonical !== market.proposal.canonicalRulesText) {
     throw new Error("MARKET_REGISTRATION_OR_RULES_UNVERIFIED");

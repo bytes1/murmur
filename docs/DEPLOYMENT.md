@@ -85,6 +85,14 @@ OPENROUTER_API_KEY=
 - Use `AI_<PROVIDER>_MODEL` to override a provider's model. An existing `AI_MODEL` takes precedence for the default `AI_PROVIDER`. OpenRouter defaults to `openrouter/free` and requests schema-capable routing. An explicit model override can select a paid model.
 - The runtime tries up to three distinct configured providers in order on throttling, timeouts, or upstream failures. Omit `AI_FALLBACK_PROVIDERS` to use only the selected provider. Research records identify the model that returned the report. Server-side policy, stage gates, and signers still control execution.
 
+### Concordium x402 research in Inngest
+
+Start with `AGENT_RESEARCH_MODE=internal` and `ENABLE_AGENT_SERVICE_PAYMENTS=false`. When activating paid research in QA, apply the existing `20261207130000_agent_commerce` migration to the dedicated Neon QA branch and keep `ENABLE_EVENT_DISCOVERY=true`. Publish Sage's versioned HTTPS Agent Card, confirm Sage and Atlas on the official Testnet registry, and configure three distinct Testnet accounts for the Atlas payer, Sage recipient and fee sponsor.
+
+Set `AGENT_RESEARCH_MODE=paid`, `ENABLE_AGENT_SERVICE_PAYMENTS=true`, and the server-only commerce settings listed below. Choose `X402_PAYMENT_ASSET=CCD` or `USDR` and set `X402_RESOURCE_ORIGIN` to the Vercel HTTPS origin. Signer exports belong in the server secret store. Complete one operator-authorized market cycle before opting into recurring QA publication. The paid path applies to authorized QA market cycles, including scheduled categories and the watchdog after scheduled publication is enabled. Read-only discovery uses internal research.
+
+One request is keyed by buyer, service version and source event. Inngest polls the existing request across durable steps and passes only a finalized, delivered report to Atlas. When Sentinel approves, the proposal and paid receipt are linked in the same database transaction. If paid research fails or remains unresolved, the authorized run records the reason. The oracle reconciliation sweep can recover submitted payments and deliver their reports independently of the market run. Keep paid research configuration in place until pending receipts are reconciled. [Payment acceptance](submission/concordium/PAYMENT_PROOFS.md)
+
 ## Legacy Always-On Runtime (Optional Railway Fallback)
 
 Link the repository root to a Railway service. Railway uses `railway.json` to select the runtime Dockerfile, Prisma predeploy command and health endpoint. Verify the authorized Neon branch and run migration status using its direct URL before allowing the predeploy command to apply migrations. The Docker image includes the public Agent Cards and manifest used by boot assertions. Secrets belong in runtime variables. [Railway Dockerfiles](https://docs.railway.com/builds/dockerfiles) · [Railway predeploy](https://docs.railway.com/deployments/pre-deploy-command)

@@ -124,7 +124,8 @@ export function createCommerceChain(config: CommerceConfig) {
     recipientAccount: string; asset: string; amountAtomic: bigint; transactionExpiresAt?: Date | null }) {
     const consensus = await assertTestnet();
     const result = await grpc.getBlockItemStatus(TransactionHash.fromHexString(expected.transactionHash)).catch((error: unknown) => {
-      if (error && typeof error === "object" && "code" in error && error.code === 5) return null;
+      if (error && typeof error === "object" && "code" in error &&
+          (error.code === 5 || error.code === "NOT_FOUND")) return null;
       throw error;
     });
     if (!result) {

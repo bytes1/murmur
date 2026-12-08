@@ -9,7 +9,9 @@ import { createKeeper } from "./agents/keeper";
 import { createRuntimeApp } from "./api/app";
 import { createCommerceChain } from "./commerce/concordium";
 import { CommerceError, parseCommerceConfig } from "./commerce/config";
+import { createCommerceIdentity } from "./commerce/identity";
 import { createCommerceReadApi } from "./commerce/read-api";
+import { createCommerceService } from "./commerce/service";
 import { loadLocalEnvFallback, parseRuntimeConfig } from "./config";
 import { createExternalApi } from "./external/api";
 import {
@@ -29,7 +31,7 @@ import {
 } from "./oracle";
 import { parseTradingConfig } from "./trading/config";
 import { parseWorkflowConfig } from "./workflows/config";
-import { workflowLanguageModel } from "./workflows/research";
+import { createResearchModel, workflowLanguageModel } from "./workflows/research";
 
 const triggerSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -153,6 +155,11 @@ async function buildServerlessRuntimeApp(): Promise<Hono> {
     }
   })();
   const commerceChain = createCommerceChain(commerceConfig);
+  const commerce = config.appStage === "qa" && commerceConfig.enabled && commerceConfig.mode === "paid"
+    ? createCommerceService({ db, runtime: config, config: commerceConfig, chain: commerceChain,
+      workflow: workflowConfig, model: createResearchModel(workflowConfig),
+      identity: createCommerceIdentity(commerceConfig, config, keeper, boot) })
+    : null;
   const commerceReads = createCommerceReadApi(
     db,
     commerceConfig,
@@ -282,7 +289,7 @@ async function buildServerlessRuntimeApp(): Promise<Hono> {
     challenges,
     scheduler: null,
     oracleService,
-    commerceRoutes: [commerceReads.app, inngestAdminRoutes],
+    commerceRoutes: [...(commerce ? [commerce.routes] : []), commerceReads.app, inngestAdminRoutes],
     externalRoutes,
     villageSchedule: workflowConfig,
     probes: {

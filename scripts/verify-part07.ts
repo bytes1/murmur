@@ -2,7 +2,7 @@ import { createMurmurDatabaseFromEnv } from "@murmur/database";
 import { createCoinbaseProvider, createPythProvider, createWeatherProvider } from "@murmur/data-providers";
 import { loadLocalEnvFallback } from "../apps/runtime/src/config";
 import { parseWorkflowConfig } from "../apps/runtime/src/workflows/config";
-import { createResearchModel } from "../apps/runtime/src/workflows/research";
+import { createResearchModel, runAttributedResearch } from "../apps/runtime/src/workflows/research";
 import { validateProposal } from "../apps/runtime/src/workflows/proposals";
 
 async function main() {
@@ -27,8 +27,8 @@ async function main() {
   if (!model || !sample) console.log("Sage/Atlas: blocked by missing AI credential or provider event.");
   else {
     try {
-      const research = await model.research(sample);
-      console.log(JSON.stringify({ role: "sage", model: model.id, suitable: research.suitable, confidenceBps: research.confidenceBps }));
+      const { assessment: research, model: assessor } = await runAttributedResearch(model, sample, config);
+      console.log(JSON.stringify({ role: "sage", model: assessor, suitable: research.suitable, confidenceBps: research.confidenceBps }));
       if (research.suitable) {
         const draft = await model.propose(sample, research, config.liquidityMicro);
         const proposal = await validateProposal(sample, draft, config);

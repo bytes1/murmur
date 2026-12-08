@@ -15,14 +15,15 @@ function bytes(account: RpcAccount | undefined, owner?: string) {
   return decodeBase64ToBytes(account.data[0]);
 }
 
-export async function readOracleState(rpc: HttpSolanaRpcClient, market: Parameters<typeof verifyGovernedMarket>[1]) {
-  const initial = await verifyGovernedMarket(rpc, market);
+export async function readOracleState(rpc: HttpSolanaRpcClient, market: Parameters<typeof verifyGovernedMarket>[1],
+  commitment: "confirmed" | "finalized" = "confirmed") {
+  const initial = await verifyGovernedMarket(rpc, market, commitment);
   const recordKey = new PublicKey(market.marketRecordPda!);
   const challengeKey = deriveChallengeRecordPda(recordKey)[0];
   const voteKeys = initial.oracleMembers.map((member) => deriveOracleVotePda(recordKey, member));
   const addresses = [recordKey, challengeKey, SYSVAR_CLOCK_PUBKEY, initial.upstreamMarket, deriveProtocolConfigPda()[0], ...voteKeys.map(([key]) => key)];
   const { slot, value: [recordAccount, challengeAccount, clockAccount, upstreamAccount, configAccount, ...voteAccounts] } =
-    await rpc.getMultipleAccountsBase64(addresses.map((key) => key.toBase58()), "confirmed");
+    await rpc.getMultipleAccountsBase64(addresses.map((key) => key.toBase58()), commitment);
   const m = decodeMarketRecordAccount(bytes(recordAccount, MURMUR_PROGRAM_ID));
   if (m.bump !== initial.bump || hex(m.rulesHash) !== market.rulesHash || !m.upstreamMarket.equals(initial.upstreamMarket)
       || !m.oracleMembers.every((member, index) => member.equals(initial.oracleMembers[index]!))) throw new Error("ORACLE_MARKET_MISMATCH");

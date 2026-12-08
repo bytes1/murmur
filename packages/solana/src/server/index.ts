@@ -10,3 +10,4 @@ export * from "./base";
 export * from "./hd";
 export * from "./orbitflare";
 export * from "./tx-manager";
+export { VersionedTransaction } from "@solana/web3.js";

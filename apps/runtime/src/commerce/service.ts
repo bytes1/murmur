@@ -11,6 +11,7 @@ import { z } from "zod";
 import type { RuntimeConfig } from "../config";
 import type { MurmurDurableScheduler } from "../scheduler/boss";
 import { MURMUR_QUEUES as queues } from "../scheduler/boss";
+import { INNGEST_JOB_NAMES } from "../inngest/client";
 import type { WorkflowConfig } from "../workflows/config";
 import { eventSchema, POLICY_VERSION, researchSchema, validateEvent, WorkflowBlocked } from "../workflows/proposals";
 import { runAttributedResearch, type ResearchModel } from "../workflows/research";
@@ -50,7 +51,7 @@ async function comparePayload(payload: PaymentPayload, expected: Awaited<ReturnT
 export function createCommerceService(deps: {
   db: MurmurDatabase; runtime: RuntimeConfig; config: CommerceConfig; chain: CommerceChain;
   identity: ReturnType<typeof createCommerceIdentity>; workflow: WorkflowConfig; model: ResearchModel | null;
-  scheduler: MurmurDurableScheduler;
+  scheduler?: MurmurDurableScheduler;
 }) {
   const { db, runtime, config, chain, identity, model, scheduler } = deps;
   const repo = createCommerceRepository(db.prisma, config);
@@ -58,7 +59,7 @@ export function createCommerceService(deps: {
   const routes = new Hono();
   const enabled = () => runtime.appStage === "qa" && config.enabled && config.mode === "paid";
   const load = (id: string) => store.findUniqueOrThrow({ where: { id } });
-  const enqueue = (id: string) => scheduler.enqueueDeduplicated(queues.COMMERCE_PAYMENT, id, { id }, { retryLimit: 0 });
+  const enqueue = (id: string) => scheduler?.enqueueDeduplicated(queues.COMMERCE_PAYMENT, id, { id }, { retryLimit: 0 });
 
   async function eventFor(id: string, expectedHash?: string) {
     const row = await db.prisma.sourceEvent.findUnique({ where: { id } });
@@ -70,7 +71,15 @@ export function createCommerceService(deps: {
     return { event, hash };
   }
 
-  async function eligibleTask(eventId: string) {
+  async function eligibleTask(eventId: string, workflowTaskId?: string) {
+    if (workflowTaskId) {
+      const task = await db.prisma.agentTask.findUnique({ where: { id: workflowTaskId } });
+      const progress = z.object({ stage: z.literal("qa"), sourceEventId: z.literal(eventId), research: z.undefined() }).safeParse(task?.resultJson);
+      if (!task || task.jobName !== INNGEST_JOB_NAMES.MARKET_CYCLE || task.status !== "DISCOVERED" || !progress.success) {
+        throw new CommerceError("PAID_RESEARCH_WORKFLOW_NOT_ELIGIBLE");
+      }
+      return task;
+    }
     const task = await db.prisma.agentTask.findUnique({ where: { idempotencyKey: `market:workflow:${eventId}` } });
     const value = z.object({ stage: z.literal("qa"), sourceEventId: z.literal(eventId) }).safeParse(task?.payloadJson);
     const result = z.object({ research: z.unknown().optional(), resume: z.string().optional() }).safeParse(task?.resultJson ?? {});
@@ -82,8 +91,9 @@ export function createCommerceService(deps: {
     return task;
   }
 
-  async function authorize(sourceEventId: string) {
+  async function authorize(sourceEventId: string, workflowTaskId?: string) {
     if (!enabled() || !model || !deps.workflow.enabled) throw new CommerceError("QA_SERVICE_PAYMENTS_DISABLED_OR_UNCONFIGURED");
+    if (workflowTaskId) await eligibleTask(sourceEventId, workflowTaskId);
     const selected = purchaseConfig(config);
     const id = sha256(JSON.stringify([SAGE_SERVICE.buyerAgentId, SAGE_SERVICE.id, SAGE_SERVICE.version, sourceEventId]));
     const previous = await repo.find(id);
@@ -91,7 +101,7 @@ export function createCommerceService(deps: {
       return { requestId: id, status: previous.status, jobId: null };
     }
     const { hash } = await eventFor(sourceEventId);
-    await eligibleTask(sourceEventId);
+    if (!workflowTaskId) await eligibleTask(sourceEventId);
     const [network] = await Promise.all([chain.checkParticipants(), identity.verifyParticipants()]);
     const requestHash = sha256(JSON.stringify({ requestId: id, sourceEventId, eventHash: hash, network: SAGE_SERVICE.network,
       scheme: SAGE_SERVICE.scheme, asset: selected.asset, amount: selected.price.toString(), payTo: selected.recipient,
@@ -116,7 +126,7 @@ export function createCommerceService(deps: {
       await commerceActivity(tx, created, "service_requested");
       return tx.commerceRequest.findUniqueOrThrow({ where: { id } });
     });
-    const jobId = await enqueue(row.id);
+    const jobId = workflowTaskId ? null : await enqueue(row.id) ?? null;
     return { requestId: row.id, status: row.status, jobId };
   }
 
@@ -130,13 +140,13 @@ export function createCommerceService(deps: {
     }
   }
 
-  async function prepare(row: CommerceRow) {
+  async function prepare(row: CommerceRow, workflowTaskId?: string) {
     checkAuthorization(row);
     if (!model) throw new CommerceError("SAGE_RESEARCH_PROVIDER_UNCONFIGURED");
     const { event } = await eventFor(row.sourceEventId, row.eventHash);
-    await eligibleTask(row.sourceEventId);
+    await eligibleTask(row.sourceEventId, workflowTaskId);
     const claim = await repo.change(row, "PREPARING", { nextAttemptAt: new Date(Date.now() + 60_000) });
-    const research = await runAttributedResearch(model, event);
+    const research = await runAttributedResearch(model, event, deps.workflow);
     // A locally prepared report remains private until the associated chain receipt is verified.
     const observation = (value: typeof event.reference) => ({ value: value.value, unit: value.unit, observedAtUtc: value.observedAtUtc });
     const draft = reportDraft.parse({ model: research.model, promptVersion: POLICY_VERSION, researchedAtUtc: new Date().toISOString(),
@@ -169,8 +179,10 @@ export function createCommerceService(deps: {
       deliveredAt: deliveredAt.toISOString() } as never)).sha256;
     const delivered = await repo.change(row, "SERVICE_DELIVERED", { deliveredAt, reportHash: hash, reason: null,
       nextAttemptAt: null }, "service_delivered");
-    const task = await db.prisma.agentTask.findUnique({ where: { idempotencyKey: `market:workflow:${row.sourceEventId}` } });
-    if (task) await scheduler.enqueueDeduplicated(queues.MARKET_PIPELINE, task.id, { id: task.id }).catch(() => null);
+    if (scheduler) {
+      const task = await db.prisma.agentTask.findUnique({ where: { idempotencyKey: `market:workflow:${row.sourceEventId}` } });
+      if (task) await scheduler.enqueueDeduplicated(queues.MARKET_PIPELINE, task.id, { id: task.id }).catch(() => null);
+    }
     return delivered;
   }
 
@@ -319,7 +331,7 @@ export function createCommerceService(deps: {
     }
   }
 
-  async function run(id: string) {
+  async function run(id: string, workflowTaskId?: string) {
     let row = await repo.find(id);
     if (!row || row.nextAttemptAt && row.nextAttemptAt > new Date()) return;
     try {
@@ -329,7 +341,8 @@ export function createCommerceService(deps: {
       checkAuthorization(row);
       if (row.status === "PREPARING") row = await repo.change(row, "REQUESTED");
       if (row.status === "PAYMENT_VERIFYING") row = await repo.change(row, "PAYMENT_SIGNED");
-      if (row.status === "REQUESTED") row = await prepare(row);
+      if (workflowTaskId) await eligibleTask(row.sourceEventId, workflowTaskId);
+      if (row.status === "REQUESTED") row = await prepare(row, workflowTaskId);
       await exchange(row);
     } catch (error) {
       if (error instanceof CommerceError && error.code === "SERVICE_REQUEST_CHANGED") return;
@@ -355,6 +368,23 @@ export function createCommerceService(deps: {
 
   return {
     routes, authorize, enabled, run,
+    async purchaseStatus(id: string) {
+      const row = await load(id);
+      return { status: row.status, reason: row.reason, retryAt: row.nextAttemptAt?.toISOString() ?? null };
+    },
+    async recoverSubmitted() {
+      if (runtime.appStage !== "qa") return 0;
+      const now = new Date();
+      const due = await store.findMany({
+        where: { stage: "qa", transactionHash: { not: null },
+          status: { in: ["SETTLEMENT_PENDING", "RECONCILIATION_REQUIRED", "PAYMENT_FINALIZED", "PAID_AWAITING_DELIVERY"] },
+          OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] },
+        orderBy: { updatedAt: "asc" }, take: 5, select: { id: true },
+      });
+      if (due.length) await db.prisma.commerceRequestNonce.deleteMany({ where: { expiresAt: { lte: now } } });
+      for (const row of due) await run(row.id);
+      return due.length;
+    },
     async consume(sourceEventId: string) {
       const row = await repo.find(sha256(JSON.stringify([SAGE_SERVICE.buyerAgentId, SAGE_SERVICE.id, SAGE_SERVICE.version, sourceEventId])));
       if (!row || !["SERVICE_DELIVERED", "SERVICE_CONSUMED"].includes(row.status) || !row.transactionHash) {
@@ -377,6 +407,7 @@ export function createCommerceService(deps: {
       };
     },
     async register() {
+      if (!scheduler) throw new CommerceError("COMMERCE_SCHEDULER_REQUIRED");
       await scheduler.registerWorker<{ id: string }>(queues.COMMERCE_PAYMENT, async (jobs) => {
         for (const job of jobs) await run(job.data.id);
       });

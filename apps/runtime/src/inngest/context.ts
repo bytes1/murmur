@@ -19,6 +19,7 @@ import {
 import { parseTradingConfig, type TradingConfig } from "../trading/config";
 import { parseWorkflowConfig, type WorkflowConfig } from "../workflows/config";
 import { createFinancialWorkflow } from "../workflows/finance";
+import type { WorkflowCommerce } from "./paid-research";
 import { createWorkflowProviders, type FinancialWorkflow } from "../workflows/index";
 import {
   createResearchModel,
@@ -69,6 +70,7 @@ export interface InngestRuntimeContext {
   readonly qaOperatorExecutionAllowed: boolean;
   readonly qaScheduledPublishAllowed?: boolean;
   readonly releaseGates: ReleaseReadinessGates;
+  readonly commerce?: WorkflowCommerce;
 }
 
 const QA_OPERATOR_RELEASE_GATES: ReleaseReadinessGates = Object.freeze({

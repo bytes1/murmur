@@ -17,6 +17,7 @@ import { ALL_MURMUR_CITIZENS } from "@murmur/core";
 import { ActivityHistory } from "@/features/activity/history";
 import { useActivityStream } from "@/features/activity/stream";
 import { OracleLifecyclePanel } from "@/features/trading/oracle-lifecycle-panel";
+import { ConcordiumReceipt } from "./concordium-receipt";
 import {
   explorer,
   useMarketEvents,
@@ -896,6 +897,7 @@ export function TribunalCase({ id }: { id: string }) {
             </ul>
           </section>
           <OracleLifecyclePanel marketId={resolution.data!.marketId} fallbackOracle={o} />
+          {o.settlement === "VERIFIED" && <ConcordiumReceipt marketId={resolution.data!.marketId} />}
           <TribunalAgentComms marketId={resolution.data!.marketId} compact />
           <ActivityHistory marketId={resolution.data!.marketId} title="Raw activity stream" />
         </>

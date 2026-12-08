@@ -173,6 +173,7 @@ export function visibleInCategory(
 }
 export type MarketDetail = Omit<MarketOverview, "proposal" | "snapshot"> & {
   sourceEvent?: { providerId: string; title: string } | null;
+  paidResearchRequestId?: string | null;
   initialPrice?: { yesPriceBps: number; noPriceBps: number } | null;
   description: string; proposer: Creator & { concordiumStatus: string; concordiumVerifiedAt: string | null }; rulesHash: string; canonicalRulesText: string; mechanism: string;
   marketRecordPda?: string | null;

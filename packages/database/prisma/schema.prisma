@@ -274,6 +274,7 @@ model Market {
   priceSnapshots    PriceSnapshot[]
   evidences         Evidence[]
   resolution        Resolution?
+  concordiumReceipt ConcordiumSettlementReceipt?
   oracleVotes       OracleVote[]
   challenge         Challenge?
 
@@ -380,6 +381,19 @@ model Resolution {
   updatedAt              DateTime  @updatedAt @db.Timestamptz(6)
 
   market                 Market    @relation(fields: [marketId], references: [id], onDelete: Restrict)
+}
+
+model ConcordiumSettlementReceipt {
+  marketId       String    @id
+  contractIndex  String
+  moduleRef      String
+  bundleJson     Json
+  bundleHash     String
+  txHash         String?   @unique
+  expiresAt      DateTime? @db.Timestamptz(6)
+  finalizedAt    DateTime? @db.Timestamptz(6)
+  nextAttemptAt  DateTime? @db.Timestamptz(6)
+  market         Market    @relation(fields: [marketId], references: [id], onDelete: Restrict)
 }
 
 model OracleVote {

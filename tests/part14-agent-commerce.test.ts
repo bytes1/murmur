@@ -792,12 +792,12 @@ describe("Part 14: Concordium x402 agent commerce & service economy", () => {
     const ev = await makeFutureEvent();
     const task = {
       id: "task_2",
-      jobName: "murmur.market.pipeline",
-      idempotencyKey: `market:workflow:${ev.sourceEventId}`,
-      status: "RESEARCHING",
+      jobName: "murmur.inngest.market-cycle",
+      idempotencyKey: "inngest:fixture:qa:crypto",
+      status: "DISCOVERED",
       stage: "qa",
       payloadJson: { stage: "qa", sourceEventId: ev.sourceEventId },
-      resultJson: {},
+      resultJson: { stage: "qa", sourceEventId: ev.sourceEventId },
       attempts: 0,
       updatedAt: new Date(),
     };
@@ -831,17 +831,19 @@ describe("Part 14: Concordium x402 agent commerce & service economy", () => {
       identity,
       workflow: parseWorkflowConfig({ ENABLE_EVENT_DISCOVERY: "true" }),
       model,
-      scheduler: makeFakeScheduler(),
     });
 
-    const auth = await service.authorize(ev.sourceEventId);
+    await expect(service.authorize(ev.sourceEventId, "unrelated-task")).rejects.toThrow("PAID_RESEARCH_WORKFLOW_NOT_ELIGIBLE");
+    const auth = await service.authorize(ev.sourceEventId, task.id);
+    expect(auth.jobId).toBeNull();
     // Run hits timeout AFTER beforeSubmit persisted transactionHash
-    await service.run(auth.requestId);
+    await service.run(auth.requestId, task.id);
     const pending = fake.commerceRows.get(auth.requestId)!;
     expect(pending.status).toBe("RECONCILIATION_REQUIRED");
     expect(pending.transactionHash).toBe(SAMPLE_TX_HASH);
     expect(getSignCalls()).toBe(1);
     expect(getSettleCalls()).toBe(1);
+    await expect(service.consume(ev.sourceEventId)).rejects.toThrow("PAID_RESEARCH_AWAITING_DELIVERY");
 
     // Public read API MUST NOT expose unfinalized transactionHash or undelivered reportHash
     const readApi = createCommerceReadApi(fake.db, config, "qa", chain);
@@ -854,12 +856,15 @@ describe("Part 14: Concordium x402 agent commerce & service economy", () => {
     // Advance nextAttemptAt and reconcile once chain confirms finalization: ZERO re-sign or re-settle!
     pending.nextAttemptAt = new Date(Date.now() - 1000);
     setReceiptStatus("finalized");
-    await service.run(auth.requestId);
+    await service.recoverSubmitted();
     const recovered = fake.commerceRows.get(auth.requestId)!;
     expect(recovered.status).toBe("SERVICE_DELIVERED");
     expect(recovered.finalizedAt).toBeInstanceOf(Date);
     expect(getSignCalls()).toBe(1);
     expect(getSettleCalls()).toBe(1);
+    const purchase = await service.authorize(ev.sourceEventId, task.id);
+    expect(purchase.requestId).toBe(auth.requestId);
+    await expect(service.consume(ev.sourceEventId)).resolves.toMatchObject({ commerce: { transactionHash: SAMPLE_TX_HASH } });
 
     // Test expired submitted transaction releases account lock safely
     const ev2 = await makeFutureEvent();
