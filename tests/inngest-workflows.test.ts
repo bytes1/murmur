@@ -328,8 +328,8 @@ it("only launches the verified candidate selected by the model for an enabled wa
 });
 
 describe("Inngest durable workflows on Vercel + Neon", () => {
-  it("registers all nine Inngest functions and computes exact per-category UTC slots & expiry", () => {
-    expect(murmurInngestFunctions).toHaveLength(9);
+  it("registers all ten Inngest functions and computes exact per-category UTC slots & expiry", () => {
+    expect(murmurInngestFunctions).toHaveLength(10);
     expect(SIX_HOUR_MARKET_CRON).toBe("TZ=UTC 0 0,6,12,18 * * *");
     expect(ACTIVE_MARKET_WATCHDOG_CRON).toBe("TZ=UTC */15 * * * *");
     expect(MARKET_CATEGORY_SCHEDULES.crypto.cron).toBe("TZ=UTC 0 */3 * * *");

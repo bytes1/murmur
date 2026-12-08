@@ -345,6 +345,8 @@ async function buildServerlessRuntimeApp(): Promise<Hono> {
             "murmur-market-sports",
             "murmur-market-weather",
             "murmur-market-politics",
+            "murmur-market-cycle-event",
+            "murmur-ensure-active-market",
             "murmur-oracle-market-lifecycle",
             "murmur-oracle-reconcile-sweep",
             "murmur-trading-analysis-cycle",

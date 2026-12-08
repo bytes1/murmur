@@ -948,6 +948,35 @@ export function createCategoryMarketCycleFunction(
   );
 }
 
+export function createOnDemandMarketCycleFunction(
+  deps: { readonly withContext?: typeof withInngestContext } = {},
+) {
+  return murmurInngest.createFunction(
+    {
+      id: "murmur-market-cycle-event",
+      name: "Murmur On-Demand & Village Suggestion Market Cycle",
+      triggers: [marketCycleRequestedEvent],
+      concurrency: [{ limit: 1 }],
+      retries: 3,
+    },
+    async ({ event, step }) => {
+      const data = (event?.data ?? {}) as MarketCycleEventData;
+      const adaptedStep: MarketCycleStepTools = {
+        run: <T>(id: string, fn: () => Promise<T> | T) =>
+          step.run(id, fn) as unknown as Promise<T>,
+        sendEvent: (id: string, payload: unknown) =>
+          step.sendEvent(id, payload as never),
+        sleep: (id, duration) => step.sleep(id, duration),
+      };
+      return executeMarketCycle({
+        eventData: data,
+        step: adaptedStep,
+        withContext: deps.withContext,
+      });
+    },
+  );
+}
+
 export function createMarketCycleFunction(
   deps: { readonly withContext?: typeof withInngestContext } = {},
 ) {

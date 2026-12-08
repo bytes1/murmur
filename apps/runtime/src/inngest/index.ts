@@ -9,6 +9,7 @@ import {
 import {
   createCategoryMarketCycleFunction,
   createMarketCycleFunction,
+  createOnDemandMarketCycleFunction,
   executeMarketCycle,
   type MarketCycleResult,
   type MarketCycleStepTools,
@@ -31,6 +32,7 @@ export {
   createActiveMarketWatchdogFunction,
   createCategoryMarketCycleFunction,
   createMarketCycleFunction,
+  createOnDemandMarketCycleFunction,
   createOracleLifecycleFunction,
   createOracleSweepFunction,
   createTradingCycleFunction,
@@ -59,6 +61,7 @@ export function createMurmurInngestFunctions(
     createCategoryMarketCycleFunction("sports", deps),
     createCategoryMarketCycleFunction("weather", deps),
     createCategoryMarketCycleFunction("politics", deps),
+    createOnDemandMarketCycleFunction(deps),
     createActiveMarketWatchdogFunction(deps),
     createOracleLifecycleFunction(deps),
     createOracleSweepFunction(deps),
