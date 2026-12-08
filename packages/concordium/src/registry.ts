@@ -342,65 +342,98 @@ async function httpMcp(body: string): Promise<unknown> {
 }
 
 export class ConcordiumRegistry {
+  private testnetCache: { expiresAt: number; value: { blockHash: string; blockHeight: number } } | null = null;
+  private testnetInFlight: Promise<{ blockHash: string; blockHeight: number }> | null = null;
+
   constructor(private readonly request: McpRequest = httpMcp) {}
 
   private async call(name: ToolName, args: Record<string, unknown> = {}) {
-    try {
-      const envelope = object(
-        await this.request(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "tools/call",
-            params: { name, arguments: { ...args, network: "testnet" } },
-          }),
-        ),
-      );
-      const result = object(envelope.result);
-      const content =
-        Array.isArray(result.content) && result.content.length === 1
-          ? object(result.content[0])
-          : {};
-      if (
-        envelope.id !== 1 ||
-        envelope.jsonrpc !== "2.0" ||
-        envelope.error ||
-        result.isError !== false ||
-        content.type !== "text" ||
-        typeof content.text !== "string"
-      ) {
-        throw new TrustFault("REGISTRY_REQUEST_FAILED");
+    const isLive = this.request === httpMcp;
+    const maxAttempts = isLive ? 3 : 1;
+    let lastError: unknown;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        const envelope = object(
+          await this.request(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              method: "tools/call",
+              params: { name, arguments: { ...args, network: "testnet" } },
+            }),
+          ),
+        );
+        const result = object(envelope.result);
+        const content =
+          Array.isArray(result.content) && result.content.length === 1
+            ? object(result.content[0])
+            : {};
+        if (
+          envelope.id !== 1 ||
+          envelope.jsonrpc !== "2.0" ||
+          envelope.error ||
+          result.isError !== false ||
+          content.type !== "text" ||
+          typeof content.text !== "string"
+        ) {
+          throw new TrustFault("REGISTRY_REQUEST_FAILED");
+        }
+        return JSON.parse(content.text) as unknown;
+      } catch (error) {
+        const fault = error instanceof TrustFault ? error : new TrustFault("REGISTRY_UNAVAILABLE");
+        lastError = fault;
+        const retriable =
+          fault.code === "REGISTRY_REQUEST_FAILED" || fault.code === "REGISTRY_UNAVAILABLE";
+        if (!retriable || attempt >= maxAttempts - 1) throw fault;
+        await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
       }
-      return JSON.parse(content.text) as unknown;
-    } catch (error) {
-      if (error instanceof TrustFault) throw error;
-      throw new TrustFault("REGISTRY_UNAVAILABLE");
     }
+    throw lastError instanceof TrustFault ? lastError : new TrustFault("REGISTRY_UNAVAILABLE");
   }
 
   async assertTestnet() {
-    const [info, network] = await Promise.all([
-      this.call("contract_info").then(object),
-      this.call("network_status").then(object),
-    ]);
-    if (
-      info.network !== "testnet" ||
-      network.network !== "testnet" ||
-      network.node_url !== testnet.nodeUrl ||
-      !sameAddress(info.cis8004_contract, testnet.cis8004Contract) ||
-      !sameAddress(info.cis8_contract, testnet.cis8Contract) ||
-      info.cis8004_module_ref !== testnet.cis8004Contract.moduleRef ||
-      info.cis8_module_ref !== testnet.cis8Contract.moduleRef ||
-      typeof network.latest_block_hash !== "string" ||
-      !digest.test(network.latest_block_hash) ||
-      !Number.isSafeInteger(network.latest_block_height)
-    ) {
-      throw new TrustFault("REGISTRY_DEPLOYMENT_MISMATCH");
+    const isLive = this.request === httpMcp;
+    if (isLive && this.testnetCache && this.testnetCache.expiresAt > Date.now()) {
+      return this.testnetCache.value;
     }
-    return {
-      blockHash: network.latest_block_hash,
-      blockHeight: network.latest_block_height as number,
-    };
+    if (isLive && this.testnetInFlight) {
+      return this.testnetInFlight;
+    }
+    const probe = (async () => {
+      const [info, network] = await Promise.all([
+        this.call("contract_info").then(object),
+        this.call("network_status").then(object),
+      ]);
+      if (
+        info.network !== "testnet" ||
+        network.network !== "testnet" ||
+        network.node_url !== testnet.nodeUrl ||
+        !sameAddress(info.cis8004_contract, testnet.cis8004Contract) ||
+        !sameAddress(info.cis8_contract, testnet.cis8Contract) ||
+        info.cis8004_module_ref !== testnet.cis8004Contract.moduleRef ||
+        info.cis8_module_ref !== testnet.cis8Contract.moduleRef ||
+        typeof network.latest_block_hash !== "string" ||
+        !digest.test(network.latest_block_hash) ||
+        !Number.isSafeInteger(network.latest_block_height)
+      ) {
+        throw new TrustFault("REGISTRY_DEPLOYMENT_MISMATCH");
+      }
+      const value = {
+        blockHash: network.latest_block_hash,
+        blockHeight: network.latest_block_height as number,
+      };
+      if (isLive) {
+        this.testnetCache = { expiresAt: Date.now() + 15_000, value };
+      }
+      return value;
+    })();
+    if (!isLive) return probe;
+    this.testnetInFlight = probe;
+    try {
+      return await probe;
+    } finally {
+      this.testnetInFlight = null;
+    }
   }
 
   async lookup(key: ExternalKey, existingToken?: string | null) {

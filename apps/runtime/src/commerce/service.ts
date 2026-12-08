@@ -39,17 +39,23 @@ function safeReason(error: unknown, fallback = "COMMERCE_DEPENDENCY_UNAVAILABLE"
 }
 
 async function verifyIdentity(read: () => Promise<unknown>) {
-  try {
-    await read();
-  } catch (error) {
-    if (!(error instanceof TrustFault) ||
-        (error.code !== "REGISTRY_UNAVAILABLE" && error.code !== "REGISTRY_REQUEST_FAILED")) {
-      throw new CommerceError(safeReason(error, "PAYMENT_IDENTITY_CHECK_UNAVAILABLE"));
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await read();
+      return;
+    } catch (error) {
+      lastError = error;
+      if (!(error instanceof TrustFault) ||
+          (error.code !== "REGISTRY_UNAVAILABLE" && error.code !== "REGISTRY_REQUEST_FAILED")) {
+        throw new CommerceError(safeReason(error, "PAYMENT_IDENTITY_CHECK_UNAVAILABLE"));
+      }
+      if (attempt < 2) {
+        await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+      }
     }
-    await read().catch((retryError: unknown) => {
-      throw new CommerceError(safeReason(retryError, "PAYMENT_IDENTITY_CHECK_UNAVAILABLE"));
-    });
   }
+  throw new CommerceError(safeReason(lastError, "PAYMENT_IDENTITY_CHECK_UNAVAILABLE"));
 }
 
 function resource(config: CommerceConfig) {
