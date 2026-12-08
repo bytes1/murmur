@@ -17,7 +17,8 @@ import { executeMarketCycle, type MarketCycleStepTools } from "./market-cycle";
  * Ensure a replacement market is prepared slightly before the last active market closes
  * so users always see at least one open, tradeable market.
  */
-export const ACTIVE_MARKET_LEAD_MS = 5 * 60_000;
+export const ACTIVE_MARKET_LEAD_MS = 60 * 60_000;
+const REPLACEMENT_MIN_TRADING_MS = 2 * ACTIVE_MARKET_LEAD_MS;
 const IN_FLIGHT_TASK_WINDOW_MS = 10 * 60_000;
 const IN_FLIGHT_TASK_STATUSES = [
   "SLOT_CLAIMED",
@@ -31,7 +32,7 @@ const IN_FLIGHT_TASK_STATUSES = [
 
 /**
  * Prefer longer-lived categories first (sports/weather/politics stay open for hours),
- * with 24/7 crypto as the guaranteed fallback.
+ * with round-the-clock crypto discovery as the fallback.
  */
 export const WATCHDOG_CATEGORY_ORDER: readonly MarketCycleCategory[] = [
   "sports",
@@ -53,6 +54,7 @@ const GLOBAL_STOP_BLOCK_CODES = new Set([
   "DEVNET_REQUIRED",
   "MURMUR_CONFIG_UNAVAILABLE",
   "GOVERNANCE_CONFIG_MISMATCH",
+  "SPONSOR_DAILY_FEE_LIMIT",
 ]);
 
 export interface EnsureActiveMarketAttempt {
@@ -113,6 +115,7 @@ export async function executeEnsureActiveMarket(params: {
         where: {
           stage,
           isSmokeTest: false,
+          publishedAt: { not: null },
           onchainStatus: "OPEN",
           tradingEndAtUtc: { gt: activeThreshold },
         },
@@ -152,6 +155,7 @@ export async function executeEnsureActiveMarket(params: {
         const inFlight = await ctx.db.prisma.agentTask.findFirst({
           where: {
             jobName: INNGEST_JOB_NAMES.MARKET_CYCLE,
+            payloadJson: { path: ["stage"], equals: stage },
             status: { in: [...IN_FLIGHT_TASK_STATUSES] },
             lastError: null,
             updatedAt: { gte: recentThreshold },
@@ -227,6 +231,7 @@ export async function executeEnsureActiveMarket(params: {
         step: prefixedStep,
         withContext: runWithCtx,
         now,
+        coverage: { minimumTradingLeadMs: REPLACEMENT_MIN_TRADING_MS },
       });
 
       attempts.push({
@@ -245,6 +250,9 @@ export async function executeEnsureActiveMarket(params: {
           category,
           attempts,
         };
+      }
+      if (result.reason && GLOBAL_STOP_BLOCK_CODES.has(result.reason)) {
+        return { status: "BLOCKED", stage: check.stage, activeMarkets: 0, category, reason: result.reason, attempts };
       }
     } catch (error) {
       const blockCode = error instanceof WorkflowBlocked ? error.code : null;

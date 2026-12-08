@@ -43,8 +43,8 @@ it("holds the Inngest market until a single Concordium purchase delivers the ver
   expect(sleeps).toEqual([{ id: "wait-concordium-research-0", until: "45s" }]);
 });
 
-async function makeValidCandidateEvent(nowMs: number) {
-  const observationMs = Math.ceil((nowMs + 450_000) / 900_000) * 900_000;
+async function makeValidCandidateEvent(nowMs: number, leadMs = 450_000) {
+  const observationMs = Math.ceil((nowMs + leadMs) / 900_000) * 900_000;
   const tradingEndMs = observationMs - 60_000;
   const observation = new Date(observationMs).toISOString();
   const tradingEnd = new Date(tradingEndMs).toISOString();
@@ -860,12 +860,13 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
 
   it("keeps at least one active market open via the always-active watchdog with 24/7 crypto fallback", async () => {
     const nowDate = new Date("2026-12-08T10:17:00.000Z");
-    const { event } = await makeValidCandidateEvent(nowDate.getTime());
+    const { event: shortEvent } = await makeValidCandidateEvent(nowDate.getTime());
+    const { event } = await makeValidCandidateEvent(nowDate.getTime(), 6 * 3_600_000);
 
     // 1. Fast-path when >= 1 active market exists: zero discovery/LLM/finance calls
     const activeCountMock = vi.fn(async () => 1);
     const discoverEmpty = vi.fn(async () => []);
-    const discoverCrypto = vi.fn(async () => [event]);
+    const discoverCrypto = vi.fn(async () => [shortEvent, event]);
     const store = createFakeStore();
     const extendedPrisma = {
       ...(store.db.prisma as unknown as Record<string, unknown>),
@@ -953,6 +954,12 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
     });
     expect(alreadyActive.status).toBe("ALREADY_ACTIVE");
     expect(alreadyActive.activeMarkets).toBe(1);
+    expect(activeCountMock).toHaveBeenCalledWith({
+      where: {
+        stage: "qa", isSmokeTest: false, publishedAt: { not: null }, onchainStatus: "OPEN",
+        tradingEndAtUtc: { gt: new Date("2026-12-08T11:17:00.000Z") },
+      },
+    });
     expect(discoverCrypto).not.toHaveBeenCalled();
     expect(finance.create).not.toHaveBeenCalled();
 
@@ -979,6 +986,7 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
     expect(created.status).toBe("PUBLISHED");
     expect(created.category).toBe("crypto");
     expect(created.marketId).toBe("mkt_watchdog_crypto_01");
+    expect([...store.sourceEvents.values()].map((entry) => entry.externalEventId)).toEqual([event.eventId]);
     expect(created.attempts.map((a) => `${a.category}:${a.status}`)).toEqual([
       "sports:NO_ELIGIBLE_EVENT",
       "weather:NO_ELIGIBLE_EVENT",

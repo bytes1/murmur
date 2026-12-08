@@ -187,6 +187,7 @@ export async function executeMarketCycle(params: {
   readonly step: MarketCycleStepTools;
   readonly withContext?: typeof withInngestContext;
   readonly now?: () => Date;
+  readonly coverage?: { readonly minimumTradingLeadMs: number };
 }): Promise<MarketCycleResult> {
   const runWithCtx = params.withContext ?? withInngestContext;
   const now = params.now ?? (() => new Date());
@@ -223,7 +224,8 @@ export async function executeMarketCycle(params: {
             )
           : computeSixHourSlot(current);
       const slotIso = submission?.createdAt.toISOString() ?? params.eventData.slotIso ?? defaultSlot;
-      const slotKey = suggestionId ? suggestionSlotKey(suggestionId) : buildSlotIdempotencyKey(stage, slotIso, slotCategory);
+      const slotKey = suggestionId ? suggestionSlotKey(suggestionId) :
+        buildSlotIdempotencyKey(stage, slotIso, slotCategory) + (params.coverage ? ":watchdog" : "");
       const expired = isSlotExpired(slotIso, current, maxSlotAgeMinutes);
 
       const initialProgress: SlotProgress = {
@@ -367,9 +369,11 @@ export async function executeMarketCycle(params: {
               politics: requestedCategory === "politics" ? ctx.providers.politics : null,
             }
           : ctx.providers;
-        const { events, faults } = await discoverFutureEvents(scopedProviders, now());
+        const current = now();
+        const { events, faults } = await discoverFutureEvents(scopedProviders, current);
+        const minimumEnd = params.coverage ? current.getTime() + params.coverage.minimumTradingLeadMs : null;
         // Shuffle within each category using the durable slot key. Retries see the same ordering.
-        const ranked = events.map((candidate) => ({
+        const ranked = events.filter((candidate) => minimumEnd === null || Date.parse(candidate.tradingEndAtUtc) >= minimumEnd).map((candidate) => ({
           candidate,
           rank: createHash("sha256").update(`${claimed.slotKey}:${candidate.eventId}`).digest("hex"),
         })).sort((a, b) => a.rank.localeCompare(b.rank));
@@ -442,7 +446,7 @@ export async function executeMarketCycle(params: {
           }
           if (existingEvent) {
             const storedEvent = eventSchema.safeParse(existingEvent.rawPayloadJson);
-            if (!storedEvent.success) continue;
+            if (!storedEvent.success || (minimumEnd !== null && Date.parse(storedEvent.data.tradingEndAtUtc) < minimumEnd)) continue;
             try {
               validateEvent(storedEvent.data, ctx.workflowConfig, now());
             } catch {
