@@ -67,6 +67,7 @@ export interface InngestRuntimeContext {
   readonly providers: WorkflowProviders;
   readonly oracleService: OracleRuntimeService;
   readonly qaOperatorExecutionAllowed: boolean;
+  readonly qaScheduledPublishAllowed?: boolean;
   readonly releaseGates: ReleaseReadinessGates;
 }
 
@@ -83,6 +84,7 @@ const QA_OPERATOR_RELEASE_GATES: ReleaseReadinessGates = Object.freeze({
 export async function withInngestContext<T>(
   opts: {
     readonly operatorAuthorized?: boolean;
+    readonly scheduledCron?: boolean;
     readonly envOverride?: Record<string, string | undefined>;
   },
   fn: (ctx: InngestRuntimeContext) => Promise<T>,
@@ -105,6 +107,9 @@ export async function withInngestContext<T>(
   const qaOperatorExecutionAllowed =
     runtime.appStage === "qa" &&
     parseBooleanSwitch(env.ENABLE_INNGEST_QA_EXECUTION, false);
+  const qaScheduledPublishAllowed =
+    qaOperatorExecutionAllowed &&
+    parseBooleanSwitch(env.ENABLE_INNGEST_QA_SCHEDULED_PUBLISH, false);
 
   const db = createMurmurDatabase(runtime.database);
   try {
@@ -120,11 +125,14 @@ export async function withInngestContext<T>(
     const keeper = createKeeper({ db, runtime, boot, env });
 
     // For an explicitly operator-authorized QA run (when ENABLE_INNGEST_QA_EXECUTION=true),
-    // allow finance execution to proceed into Keeper's live Concordium + Solana attestation
-    // and budget gates. Scheduled crons NEVER set operatorAuthorized and strictly obey
-    // DEFAULT_RELEASE_GATES + ENABLE_AUTONOMOUS_EXECUTION.
+    // or a scheduled QA cron when the operator explicitly opts in via
+    // ENABLE_INNGEST_QA_SCHEDULED_PUBLISH=true, allow finance execution to proceed into
+    // Keeper's live Concordium + Solana attestation and atomic Mint daily budget gates.
+    // Release readiness gates remain truthfully reported as QA GATED.
     const qaSingleRunAuthorized = Boolean(
-      opts.operatorAuthorized && qaOperatorExecutionAllowed && runtime.appStage === "qa",
+      runtime.appStage === "qa" &&
+        qaOperatorExecutionAllowed &&
+        (opts.operatorAuthorized || (opts.scheduledCron && qaScheduledPublishAllowed)),
     );
     const effectiveRuntime: RuntimeConfig = qaSingleRunAuthorized
       ? { ...runtime, autonomousExecutionEnabled: true }
@@ -174,6 +182,7 @@ export async function withInngestContext<T>(
       providers,
       oracleService,
       qaOperatorExecutionAllowed,
+      qaScheduledPublishAllowed,
       releaseGates,
     });
   } finally {

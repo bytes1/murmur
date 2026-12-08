@@ -178,11 +178,12 @@ export async function executeMarketCycle(params: {
   const now = params.now ?? (() => new Date());
   const operatorAuthorized = Boolean(params.eventData.operatorAuthorized);
   const triggerSource = params.eventData.triggerSource ?? "cron";
+  const ctxOpts = { operatorAuthorized, scheduledCron: triggerSource === "cron" } as const;
   const maxSlotAgeMinutes = params.eventData.maxSlotAgeMinutes ?? DEFAULT_SLOT_EXPIRY_MINUTES;
 
   // Step 1: Claim or resume the unique 6-hour UTC slot record in Neon.
   const claimed = await params.step.run("claim-slot", async () =>
-    runWithCtx({ operatorAuthorized }, async (ctx) => {
+    runWithCtx(ctxOpts, async (ctx) => {
       const stage: AppStage = params.eventData.stage ?? ctx.runtime.appStage;
       if (stage !== ctx.runtime.appStage) {
         throw new NonRetriableError("STAGE_MISMATCH");
@@ -273,7 +274,9 @@ export async function executeMarketCycle(params: {
       });
       const canExecuteFinancial =
         stageDecision.canRunAutonomousExecution ||
-        (stage === "qa" && operatorAuthorized && ctx.qaOperatorExecutionAllowed);
+        (stage === "qa" &&
+          ((operatorAuthorized && ctx.qaOperatorExecutionAllowed) ||
+            (triggerSource === "cron" && Boolean(ctx.qaScheduledPublishAllowed))));
 
       return {
         taskId: task.id,
@@ -310,7 +313,7 @@ export async function executeMarketCycle(params: {
   // honoring either an explicit category override or the 6-hour UTC slot rotation.
   if (!progress.sourceEventId) {
     const discovered = await params.step.run("echo-discover", async () =>
-      runWithCtx({ operatorAuthorized }, async (ctx) => {
+      runWithCtx(ctxOpts, async (ctx) => {
         const requestedCategory: MarketCycleCategory | undefined =
           params.eventData.category ?? progress.requestedCategory;
         const categoryOrder = selectCategoryOrderForSlot(claimed.slotIso, requestedCategory, {
@@ -426,7 +429,7 @@ export async function executeMarketCycle(params: {
   // Step 3: Sage researches the selected future event (existing internal research flow).
   if (!progress.research) {
     const researched = await params.step.run("sage-research", async () =>
-      runWithCtx({ operatorAuthorized }, async (ctx) => {
+      runWithCtx(ctxOpts, async (ctx) => {
         if (!ctx.model) {
           throw new NonRetriableError("AI_CREDENTIALS_REQUIRED");
         }
@@ -486,7 +489,7 @@ export async function executeMarketCycle(params: {
   // Step 4: Atlas drafts the market proposal and Sentinel deterministically validates & commits rules.
   if (!progress.proposalId) {
     const proposed = await params.step.run("atlas-propose-and-sentinel-validate", async () =>
-      runWithCtx({ operatorAuthorized }, async (ctx) => {
+      runWithCtx(ctxOpts, async (ctx) => {
         if (!ctx.model) throw new NonRetriableError("AI_CREDENTIALS_REQUIRED");
         const source = await ctx.db.prisma.sourceEvent.findUniqueOrThrow({
           where: { id: progress.sourceEventId! },
@@ -594,7 +597,7 @@ export async function executeMarketCycle(params: {
   // Stop here in read-only QA discovery mode when financial execution is disabled.
   if (!claimed.canExecuteFinancial) {
     await params.step.run("mark-proposal-ready", async () =>
-      runWithCtx({ operatorAuthorized }, async (ctx) => {
+      runWithCtx(ctxOpts, async (ctx) => {
         const nextProgress = { ...progress, reason: "FINANCIAL_EXECUTION_DISABLED" };
         await updateSlotRecord(ctx, claimed.taskId, "PROPOSAL_READY", nextProgress, {
           agentId: "keeper",
@@ -619,7 +622,7 @@ export async function executeMarketCycle(params: {
   // Step 5: Keeper trust verification & Mint atomic budget reservation.
   if (!progress.reserved && !progress.marketId) {
     progress = await params.step.run("authorize-and-reserve", async () =>
-      runWithCtx({ operatorAuthorized }, async (ctx) => {
+      runWithCtx(ctxOpts, async (ctx) => {
         if (
           typeof ctx.keeper?.getVerificationStatus === "function" &&
           typeof ctx.keeper?.refresh === "function"
@@ -646,7 +649,7 @@ export async function executeMarketCycle(params: {
   // Step 6: Retry-safe on-chain market creation (always reconciles prior intent first).
   if (!progress.marketId) {
     progress = await params.step.run("create-market", async () =>
-      runWithCtx({ operatorAuthorized }, async (ctx) => {
+      runWithCtx(ctxOpts, async (ctx) => {
         const priorStatus = await ctx.finance.reconcile(progress.proposalId!, claimed.stage);
         if (priorStatus === "unknown") {
           throw new Error("CREATE_RECONCILIATION_PENDING");
@@ -690,7 +693,7 @@ export async function executeMarketCycle(params: {
   // Step 7: Retry-safe liquidity funding (reconciles prior funding signature before sending).
   if (!progress.funded) {
     progress = await params.step.run("fund-market", async () =>
-      runWithCtx({ operatorAuthorized }, async (ctx) => {
+      runWithCtx(ctxOpts, async (ctx) => {
         const priorStatus = await ctx.finance.reconcile(progress.proposalId!, claimed.stage);
         if (priorStatus === "unknown") {
           throw new Error("FUND_RECONCILIATION_PENDING");
@@ -721,7 +724,7 @@ export async function executeMarketCycle(params: {
   // Step 8: Publish market ONLY after funding is confirmed on-chain.
   if (!progress.published) {
     progress = await params.step.run("publish-market", async () =>
-      runWithCtx({ operatorAuthorized }, async (ctx) => {
+      runWithCtx(ctxOpts, async (ctx) => {
         await ctx.finance.publish(progress.proposalId!, progress.marketId!, claimed.stage);
         const nextProgress: SlotProgress = { ...progress, published: true };
         await updateSlotRecord(ctx, claimed.taskId, "PUBLISHED", nextProgress, {
@@ -747,7 +750,7 @@ export async function executeMarketCycle(params: {
       }),
     );
     progress = await params.step.run("record-oracle-scheduled", async () =>
-      runWithCtx({ operatorAuthorized }, async (ctx) => {
+      runWithCtx(ctxOpts, async (ctx) => {
         const nextProgress: SlotProgress = { ...progress, oracleScheduled: true };
         await updateSlotRecord(ctx, claimed.taskId, "PUBLISHED", nextProgress, {
           agentId: "mint",

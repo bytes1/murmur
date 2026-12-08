@@ -488,6 +488,58 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
     expect(finance.create).toHaveBeenCalledTimes(1);
     expect(finance.fund).toHaveBeenCalledTimes(1);
     expect(finance.publish).toHaveBeenCalledTimes(1);
+
+    // Scheduled QA cron publishes automatically when qaScheduledPublishAllowed is explicitly enabled
+    const cronStore = createFakeStore();
+    const cronFinance = {
+      authorize: vi.fn(async () => undefined),
+      reserve: vi.fn(async () => undefined),
+      create: vi.fn(async () => "mkt_devnet_cron_01"),
+      fund: vi.fn(async () => undefined),
+      publish: vi.fn(async () => undefined),
+      reconcile: vi.fn(async () => "clear" as const),
+      releaseUnspent: vi.fn(async () => undefined),
+    };
+    const withScheduledQaContext: typeof import("../apps/runtime/src/inngest").withInngestContext = async (_opts, fn) =>
+      fn({
+        env: {},
+        repoRoot: ".",
+        runtime: { appStage: "qa", autonomousExecutionEnabled: false } as never,
+        workflowConfig: parseWorkflowConfig({ ENABLE_EVENT_DISCOVERY: "true" }),
+        oracleConfig: {} as never,
+        tradingConfig: {} as never,
+        db: cronStore.db,
+        rpc: {} as never,
+        boot: { mode: "verified_ready" } as never,
+        keeper: {} as never,
+        finance: cronFinance,
+        model,
+        providers: { pyth: null, exchange: { id: "coinbase-exchange", discoverEvents: vi.fn(async () => [event]) }, weather: null } as never,
+        oracleService: {} as never,
+        qaOperatorExecutionAllowed: true,
+        qaScheduledPublishAllowed: true,
+        releaseGates: {
+          identityVerified: false,
+          authorityFrozen: false,
+          fundedTradingVerified: false,
+          oraclePathsVerified: false,
+          escrowVerified: false,
+          redemptionVerified: false,
+          operatorApproved: false,
+        },
+      });
+    const cronTools = makeStepTools();
+    const cronResult = await executeMarketCycle({
+      eventData: { stage: "qa", slotIso: "2026-12-07T18:00:00.000Z", triggerSource: "cron", operatorAuthorized: false },
+      step: cronTools.marketStep,
+      withContext: withScheduledQaContext,
+      now: () => nowDate,
+    });
+    expect(cronResult.status).toBe("PUBLISHED");
+    expect(cronResult.marketId).toBe("mkt_devnet_cron_01");
+    expect(cronFinance.create).toHaveBeenCalledTimes(1);
+    expect(cronFinance.fund).toHaveBeenCalledTimes(1);
+    expect(cronFinance.publish).toHaveBeenCalledTimes(1);
   });
 
   it("sleeps until exact observation & challenge deadlines for unchallenged markets and handles disputed & no-quorum branches", async () => {
