@@ -20,10 +20,10 @@ export default function NotFound() {
           Enter 3D Village
         </Link>
         <Link
-          href="/markets/crypto"
+          href="/markets/trending"
           className="rounded-md border border-zinc-800 bg-zinc-900 px-4 py-2 text-sm font-medium text-zinc-200 transition hover:border-zinc-700 hover:bg-zinc-800"
         >
-          Open Crypto Hub
+          Explore Markets
         </Link>
       </div>
     </div>

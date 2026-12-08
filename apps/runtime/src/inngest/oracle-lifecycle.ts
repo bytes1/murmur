@@ -3,6 +3,7 @@ import type { AppStage } from "@murmur/core";
 import { readOracleState } from "../api/oracle-state";
 import { ORACLE_COUNCIL_IDS } from "../oracle/types";
 import {
+  marketEnsureActiveRequestedEvent,
   murmurInngest,
   ORACLE_SWEEP_CRON,
   oracleAppealReviewedEvent,
@@ -214,6 +215,13 @@ export async function executeOracleLifecycle(params: {
         new Date(firstWakeMs),
       );
     }
+    await params.step.sendEvent(
+      "ensure-active-market-after-close",
+      marketEnsureActiveRequestedEvent.create({
+        stage: snapshot.stage,
+        triggerSource: "oracle",
+      }),
+    );
   }
 
   // Step 3: Run each Oracle Council member in its own independent durable step,

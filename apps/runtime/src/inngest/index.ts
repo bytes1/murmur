@@ -1,4 +1,12 @@
 import {
+  ACTIVE_MARKET_LEAD_MS,
+  createActiveMarketWatchdogFunction,
+  executeEnsureActiveMarket,
+  WATCHDOG_CATEGORY_ORDER,
+  type EnsureActiveMarketAttempt,
+  type EnsureActiveMarketResult,
+} from "./active-market-watchdog";
+import {
   createCategoryMarketCycleFunction,
   createMarketCycleFunction,
   executeMarketCycle,
@@ -19,16 +27,22 @@ import { withInngestContext, resolveMurmurRepoRoot, type InngestRuntimeContext }
 
 export * from "./client";
 export {
+  ACTIVE_MARKET_LEAD_MS,
+  createActiveMarketWatchdogFunction,
   createCategoryMarketCycleFunction,
   createMarketCycleFunction,
   createOracleLifecycleFunction,
   createOracleSweepFunction,
   createTradingCycleFunction,
   createTrustRefreshFunction,
+  executeEnsureActiveMarket,
   executeMarketCycle,
   executeOracleLifecycle,
   resolveMurmurRepoRoot,
+  WATCHDOG_CATEGORY_ORDER,
   withInngestContext,
+  type EnsureActiveMarketAttempt,
+  type EnsureActiveMarketResult,
   type InngestRuntimeContext,
   type MarketCycleResult,
   type MarketCycleStepTools,
@@ -45,6 +59,7 @@ export function createMurmurInngestFunctions(
     createCategoryMarketCycleFunction("sports", deps),
     createCategoryMarketCycleFunction("weather", deps),
     createCategoryMarketCycleFunction("politics", deps),
+    createActiveMarketWatchdogFunction(deps),
     createOracleLifecycleFunction(deps),
     createOracleSweepFunction(deps),
     createTradingCycleFunction(deps),

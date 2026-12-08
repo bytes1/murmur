@@ -317,6 +317,7 @@ async function main() {
                 cardUrl: cardMeta.publicUrl,
                 cardSha256: cardMeta.sha256Hex,
                 concordiumStatus: "UNREGISTERED",
+                ...(derived.agentId === "mint" ? { dailySpendCapMicro: "1000000000" } : {}),
                 active: true,
               },
             }),

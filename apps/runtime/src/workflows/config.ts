@@ -56,10 +56,10 @@ export function parseWorkflowConfig(env: Record<string, string | undefined>) {
     pythUrl,
     pythKey: env.PYTH_API_KEY?.trim() || null,
     liquidityMicro: liquidity,
-    dailyLiquidityMicro: integer(env, "MAX_DAILY_MARKET_LIQUIDITY_MICRO", 150_000_000, liquidity, 1_000_000_000),
-    dailySolLamports: integer(env, "MAX_DAILY_MARKET_SOL_LAMPORTS", 150_000_000, 1_000_000, 1_000_000_000),
+    dailyLiquidityMicro: integer(env, "MAX_DAILY_MARKET_LIQUIDITY_MICRO", 500_000_000, liquidity, 1_000_000_000),
+    dailySolLamports: integer(env, "MAX_DAILY_MARKET_SOL_LAMPORTS", 500_000_000, 1_000_000, 1_000_000_000),
     maxActiveMarkets: integer(env, "MAX_ACTIVE_MARKETS", 10, 1, 100),
-    maxMarketsPerHour: integer(env, "MAX_MARKETS_CREATED_PER_HOUR", 3, 1, 20),
+    maxMarketsPerHour: integer(env, "MAX_MARKETS_CREATED_PER_HOUR", 6, 1, 20),
     oraclePolicy: {
       quorum: integer(env, "ORACLE_QUORUM", 2, 2, 2),
       challengeWindowSeconds: integer(env, "ORACLE_CHALLENGE_WINDOW_SECONDS", 300, 1, 86_400),

@@ -18,7 +18,7 @@ export function WelcomeGuide() {
     <h2 className="font-semibold">Welcome to Murmur</h2>
     <p className="text-xs text-muted-foreground">Select a citizen to inspect their work. Use the map or district links to explore. Live events appear when the runtime records them.</p>
     <div className="flex flex-wrap gap-3 text-xs text-primary">
-      <Link href="/markets/crypto">Browse markets</Link><Link href="/portfolio">Connect a wallet</Link>
+      <Link href="/markets/trending">Browse markets</Link><Link href="/portfolio">Connect a wallet</Link>
       <Link href="/oracle">Votes and challenges</Link><Link href="/agents">Agent identities</Link>
     </div>
     <Button variant="outline" size="sm" onClick={() => { try { window.localStorage.setItem(key, "yes"); } catch { /* storage unavailable */ } setOpen(false); }}>Done</Button>

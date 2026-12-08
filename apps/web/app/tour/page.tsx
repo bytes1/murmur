@@ -5,7 +5,7 @@ import { getInitialFrontendStagePolicy } from "@/lib/env";
 const stops = [
   { title: "Explore the village", href: "/village", description: "Follow citizens and their recorded activity from the central plaza." },
   { title: "News Guild", href: "/news-guild", district: "news-guild", description: "See which providers supplied events and what the research workflow recorded." },
-  { title: "Prediction markets", href: "/markets/crypto", district: "crypto-district", description: "Browse markets and inspect their immutable resolution rules and PREDICT integration." },
+  { title: "Prediction markets", href: "/markets/trending", district: "crypto-district", description: "Browse markets and inspect their immutable resolution rules and PREDICT integration." },
   { title: "Agent Embassy", href: "/agents", district: "agent-embassy", description: "Inspect public Agent Cards, Concordium registrations, and Solana attestation status." },
   { title: "Oracle Tribunal", href: "/oracle", district: "oracle-temple", description: "Inspect evidence hashes, council votes, challenge deadlines, and settlement records when available." },
   { title: "Agent Services", href: "/services", description: "Inspect Sage’s research service and Concordium payment, delivery, and proposal records." },

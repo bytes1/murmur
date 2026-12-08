@@ -276,7 +276,7 @@ export function DemoDirector() {
               }}>Resume walkthrough</button>)}
           </li>)}
         </ul>}
-        {scenario.id === "human" && <Link className="block text-sm text-primary underline" href="/markets/crypto">Open markets</Link>}
+        {scenario.id === "human" && <Link className="block text-sm text-primary underline" href="/markets/trending">Open markets</Link>}
         {(scenario.id === "oracle" || scenario.id === "challenge") && <Link className="block text-sm text-primary underline" href="/oracle">Open the Tribunal</Link>}
         {scenario.id === "identity" && <Link className="block text-sm text-primary underline" href="/agents">Open the Embassy</Link>}
         {scenario.id === "commerce" && <Link className="block text-sm text-primary underline" href="/services">Open Agent Services</Link>}

@@ -634,14 +634,28 @@ export async function executeMarketCycle(params: {
             }
           }
         }
-        await ctx.finance.authorize(claimed.stage);
-        await ctx.finance.reserve(progress.proposalId!, claimed.stage);
-        const nextProgress: SlotProgress = { ...progress, reserved: true };
-        await updateSlotRecord(ctx, claimed.taskId, "BUDGET_RESERVED", nextProgress, {
-          agentId: "mint",
-          activityType: "treasury.budget_reserved",
-        });
-        return nextProgress;
+        try {
+          await ctx.finance.authorize(claimed.stage);
+          await ctx.finance.reserve(progress.proposalId!, claimed.stage);
+          const nextProgress: SlotProgress = { ...progress, reserved: true };
+          await updateSlotRecord(ctx, claimed.taskId, "BUDGET_RESERVED", nextProgress, {
+            agentId: "mint",
+            activityType: "treasury.budget_reserved",
+          });
+          return nextProgress;
+        } catch (error) {
+          if (error instanceof WorkflowBlocked) {
+            await updateSlotRecord(ctx, claimed.taskId, "APPROVED", {
+              ...progress,
+              reason: error.code,
+            }, {
+              agentId: "mint",
+              reason: error.code,
+              activityType: "workflow.blocked",
+            });
+          }
+          throw error;
+        }
       }),
     );
   }

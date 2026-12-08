@@ -11,7 +11,7 @@ import { ThemeControl } from "@/components/theme-control";
 
 const NAV_LINKS = [
   { href: "/village", label: "3D Village", icon: Compass },
-  { href: "/markets/crypto", label: "Markets", icon: Layers },
+  { href: "/markets/trending", label: "Markets", icon: Layers },
   { href: "/oracle", label: "Oracle Tribunal", icon: Scale },
   { href: "/agents", label: "Agent Embassy", icon: ShieldCheck },
   { href: "/services", label: "Services", icon: Briefcase },
@@ -48,7 +48,7 @@ export function SiteHeader({ appStage }: { appStage: AppStage }) {
             {NAV_LINKS.map(({ href, label, icon: Icon }) => {
               const active =
                 pathname === href ||
-                (href === "/markets/crypto" && pathname.startsWith("/markets")) ||
+                (href === "/markets/trending" && pathname.startsWith("/markets")) ||
                 (href === "/services" && pathname.startsWith("/services"));
               return (
                 <Link
@@ -91,7 +91,7 @@ export function SiteHeader({ appStage }: { appStage: AppStage }) {
         {NAV_LINKS.map(({ href, label }) => {
           const active =
             pathname === href ||
-            (href === "/markets/crypto" && pathname.startsWith("/markets")) ||
+            (href === "/markets/trending" && pathname.startsWith("/markets")) ||
             (href === "/services" && pathname.startsWith("/services"));
           return (
             <Link

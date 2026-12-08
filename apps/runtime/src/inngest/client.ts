@@ -35,6 +35,7 @@ export const MARKET_CATEGORY_SCHEDULES = Object.freeze({
 
 export const ORACLE_SWEEP_CRON = "TZ=UTC 0 */2 * * *" as const;
 export const TRUST_REFRESH_CRON = "TZ=UTC 0 */7 * * *" as const;
+export const ACTIVE_MARKET_WATCHDOG_CRON = "TZ=UTC */15 * * * *" as const;
 export const DEFAULT_SLOT_EXPIRY_MINUTES = 45;
 
 export const INNGEST_JOB_NAMES = Object.freeze({
@@ -51,6 +52,13 @@ export type MarketCycleEventData = {
   readonly operatorAuthorized?: boolean;
   readonly triggerSource?: "cron" | "operator" | "api";
   readonly maxSlotAgeMinutes?: number;
+};
+
+export type EnsureActiveMarketEventData = {
+  readonly stage?: AppStage;
+  readonly operatorAuthorized?: boolean;
+  readonly triggerSource?: "cron" | "operator" | "api" | "oracle";
+  readonly preferredCategory?: MarketCycleCategory;
 };
 
 export type OracleMarketScheduledData = {
@@ -127,6 +135,13 @@ export const trustRefreshRequestedEvent = eventType("murmur/trust.refresh.reques
   schema: staticSchema<TrustRefreshRequestedData>(),
 });
 
+export const marketEnsureActiveRequestedEvent = eventType(
+  "murmur/market.ensure-active.requested",
+  {
+    schema: staticSchema<EnsureActiveMarketEventData>(),
+  },
+);
+
 export const murmurInngest = new Inngest({
   id: "murmur",
   name: "Murmur Autonomous Village",
@@ -139,6 +154,25 @@ export function computeIntervalSlot(now = new Date(), intervalHours = 6): string
   const utcHour = Math.floor(now.getUTCHours() / intervalHours) * intervalHours;
   const slot = new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), utcHour, 0, 0, 0),
+  );
+  return slot.toISOString();
+}
+
+/**
+ * Snaps a UTC timestamp down to its canonical minute boundary (e.g., 15m).
+ */
+export function computeMinuteSlot(now = new Date(), intervalMinutes = 15): string {
+  const utcMinute = Math.floor(now.getUTCMinutes() / intervalMinutes) * intervalMinutes;
+  const slot = new Date(
+    Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate(),
+      now.getUTCHours(),
+      utcMinute,
+      0,
+      0,
+    ),
   );
   return slot.toISOString();
 }
@@ -229,4 +263,11 @@ export async function emitMarketCycleRequested(data: MarketCycleEventData): Prom
     ? MARKET_CATEGORY_EVENTS[data.category].create(data)
     : marketCycleRequestedEvent.create(data);
   await murmurInngest.send(event).catch(() => undefined);
+}
+
+export async function emitEnsureActiveMarketRequested(
+  data: EnsureActiveMarketEventData = {},
+): Promise<void> {
+  if (!process.env.INNGEST_EVENT_KEY && !process.env.INNGEST_DEV) return;
+  await murmurInngest.send(marketEnsureActiveRequestedEvent.create(data)).catch(() => undefined);
 }

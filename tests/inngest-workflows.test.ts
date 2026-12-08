@@ -3,9 +3,12 @@ import { hashCanonicalJson } from "@murmur/core";
 import { parseWorkflowConfig } from "../apps/runtime/src/workflows/config";
 import { questionTemplates } from "../apps/runtime/src/workflows/proposals";
 import {
+  ACTIVE_MARKET_WATCHDOG_CRON,
   buildSlotIdempotencyKey,
   computeIntervalSlot,
+  computeMinuteSlot,
   computeSixHourSlot,
+  executeEnsureActiveMarket,
   executeMarketCycle,
   executeOracleLifecycle,
   isSlotExpired,
@@ -19,6 +22,7 @@ import {
   type OracleLifecycleStepTools,
   type OracleSnapshot,
 } from "../apps/runtime/src/inngest";
+import { WorkflowBlocked } from "../apps/runtime/src/workflows/proposals";
 
 async function makeValidCandidateEvent(nowMs: number) {
   const observationMs = Math.ceil((nowMs + 450_000) / 900_000) * 900_000;
@@ -215,14 +219,17 @@ function makeStepTools(opts: {
 }
 
 describe("Inngest durable workflows on Vercel + Neon", () => {
-  it("registers all eight Inngest functions and computes exact per-category UTC slots & expiry", () => {
-    expect(murmurInngestFunctions).toHaveLength(8);
+  it("registers all nine Inngest functions and computes exact per-category UTC slots & expiry", () => {
+    expect(murmurInngestFunctions).toHaveLength(9);
     expect(SIX_HOUR_MARKET_CRON).toBe("TZ=UTC 0 0,6,12,18 * * *");
+    expect(ACTIVE_MARKET_WATCHDOG_CRON).toBe("TZ=UTC */15 * * * *");
     expect(MARKET_CATEGORY_SCHEDULES.crypto.cron).toBe("TZ=UTC 0 */3 * * *");
     expect(MARKET_CATEGORY_SCHEDULES.sports.cron).toBe("TZ=UTC 0 */4 * * *");
     expect(MARKET_CATEGORY_SCHEDULES.weather.cron).toBe("TZ=UTC 0 */6 * * *");
     expect(MARKET_CATEGORY_SCHEDULES.politics.cron).toBe("TZ=UTC 0 */12 * * *");
     expect(TRUST_REFRESH_CRON).toBe("TZ=UTC 0 */7 * * *");
+
+    expect(computeMinuteSlot(new Date("2026-12-07T04:27:45.000Z"), 15)).toBe("2026-12-07T04:15:00.000Z");
 
     expect(computeIntervalSlot(new Date("2026-12-07T04:15:00.000Z"), 3)).toBe("2026-12-07T03:00:00.000Z");
     expect(computeIntervalSlot(new Date("2026-12-07T09:15:00.000Z"), 4)).toBe("2026-12-07T08:00:00.000Z");
@@ -598,6 +605,18 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
     });
     expect(processMarket).toHaveBeenCalledTimes(1);
     expect(redeemAgentForMarket).toHaveBeenCalledTimes(2);
+    expect(toolsA.sentEvents).toContainEqual(
+      expect.objectContaining({
+        id: "ensure-active-market-after-close",
+        payload: expect.objectContaining({
+          name: "murmur/market.ensure-active.requested",
+          data: {
+            stage: "qa",
+            triggerSource: "oracle",
+          },
+        }),
+      }),
+    );
 
     // --- Path B: Challenged during challenge window -> waits for appeal review event or deadline -> post-settlement bond claim ---
     const disputedSnapshots: OracleSnapshot[] = [
@@ -673,5 +692,195 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
     expect(resD.finalStatus).toBe("SETTLED");
     expect(processMarket).toHaveBeenCalledTimes(1);
     expect(toolsD.ranSteps).toContain("finalize-reviewed-settlement");
+  });
+
+  it("keeps at least one active market open via the always-active watchdog with 24/7 crypto fallback", async () => {
+    const nowDate = new Date("2026-12-08T10:17:00.000Z");
+    const { event } = await makeValidCandidateEvent(nowDate.getTime());
+
+    // 1. Fast-path when >= 1 active market exists: zero discovery/LLM/finance calls
+    const activeCountMock = vi.fn(async () => 1);
+    const discoverEmpty = vi.fn(async () => []);
+    const discoverCrypto = vi.fn(async () => [event]);
+    const store = createFakeStore();
+    const extendedPrisma = {
+      ...(store.db.prisma as unknown as Record<string, unknown>),
+      market: { count: activeCountMock },
+      agentTask: {
+        ...((store.db.prisma as unknown as { agentTask: Record<string, unknown> }).agentTask),
+        findFirst: vi.fn(async () => null),
+      },
+    };
+    const finance = {
+      authorize: vi.fn(async () => undefined),
+      reserve: vi.fn(async () => undefined),
+      create: vi.fn(async () => "mkt_watchdog_crypto_01"),
+      fund: vi.fn(async () => undefined),
+      publish: vi.fn(async () => undefined),
+      reconcile: vi.fn(async () => "clear" as const),
+      releaseUnspent: vi.fn(async () => undefined),
+    };
+    const model = {
+      id: "groq/openai/gpt-oss-20b",
+      research: vi.fn(async () => ({
+        suitable: true,
+        confidenceBps: 7600,
+        summary: "Verified Coinbase BTC/USD candle close.",
+        uncertainties: ["Short-horizon volatility"],
+      })),
+      propose: vi.fn(async () => ({
+        question: questionTemplates(event).GT,
+        comparison: "GT" as const,
+        initialProbabilityBps: 5000,
+        liquidityMicro: "35000000",
+        preferredMechanism: "AMM" as const,
+        mechanismReason: "Binary pm-AMM is supported.",
+        confidenceBps: 7600,
+      })),
+    };
+
+    const makeCtx = (opts: { qaScheduledPublishAllowed?: boolean } = {}): typeof import("../apps/runtime/src/inngest").withInngestContext =>
+      async (_ctxOpts, fn) =>
+        fn({
+          env: {},
+          repoRoot: ".",
+          runtime: { appStage: "qa", autonomousExecutionEnabled: true } as never,
+          workflowConfig: parseWorkflowConfig({
+            ENABLE_EVENT_DISCOVERY: "true",
+            ENABLE_SPORTS_DISCOVERY: "true",
+            ENABLE_WEATHER_DISCOVERY: "true",
+            ENABLE_POLITICS_DISCOVERY: "true",
+          }),
+          oracleConfig: {} as never,
+          tradingConfig: {} as never,
+          db: { prisma: extendedPrisma, disconnect: async () => undefined } as never,
+          rpc: {} as never,
+          boot: { mode: "verified_ready", signingEnabled: true } as never,
+          keeper: {} as never,
+          finance,
+          model,
+          providers: {
+            pyth: null,
+            exchange: { id: "coinbase-exchange", discoverEvents: discoverCrypto },
+            sports: { id: "espn-scoreboard", discoverEvents: discoverEmpty },
+            weather: { id: "nws-weather", discoverEvents: discoverEmpty },
+            politics: { id: "federal-register", discoverEvents: discoverEmpty },
+          } as never,
+          oracleService: {} as never,
+          qaOperatorExecutionAllowed: true,
+          qaScheduledPublishAllowed: opts.qaScheduledPublishAllowed ?? true,
+          releaseGates: {
+            identityVerified: true,
+            authorityFrozen: true,
+            fundedTradingVerified: true,
+            oraclePathsVerified: true,
+            escrowVerified: true,
+            redemptionVerified: true,
+            operatorApproved: true,
+          },
+        });
+
+    const alreadyActiveTools = makeStepTools();
+    const alreadyActive = await executeEnsureActiveMarket({
+      eventData: { triggerSource: "cron" },
+      step: alreadyActiveTools.marketStep,
+      withContext: makeCtx(),
+      now: () => nowDate,
+    });
+    expect(alreadyActive.status).toBe("ALREADY_ACTIVE");
+    expect(alreadyActive.activeMarkets).toBe(1);
+    expect(discoverCrypto).not.toHaveBeenCalled();
+    expect(finance.create).not.toHaveBeenCalled();
+
+    // 2. Respects QA scheduled-publish switch when 0 markets are active
+    activeCountMock.mockResolvedValue(0);
+    const disabledTools = makeStepTools();
+    const disabled = await executeEnsureActiveMarket({
+      eventData: { triggerSource: "cron" },
+      step: disabledTools.marketStep,
+      withContext: makeCtx({ qaScheduledPublishAllowed: false }),
+      now: () => nowDate,
+    });
+    expect(disabled.status).toBe("FINANCIAL_EXECUTION_DISABLED");
+    expect(discoverCrypto).not.toHaveBeenCalled();
+
+    // 3. Falls through sports/weather/politics -> crypto and publishes a live market with distinct step IDs
+    const createTools = makeStepTools();
+    const created = await executeEnsureActiveMarket({
+      eventData: { triggerSource: "cron" },
+      step: createTools.marketStep,
+      withContext: makeCtx({ qaScheduledPublishAllowed: true }),
+      now: () => nowDate,
+    });
+    expect(created.status).toBe("PUBLISHED");
+    expect(created.category).toBe("crypto");
+    expect(created.marketId).toBe("mkt_watchdog_crypto_01");
+    expect(created.attempts.map((a) => `${a.category}:${a.status}`)).toEqual([
+      "sports:NO_ELIGIBLE_EVENT",
+      "weather:NO_ELIGIBLE_EVENT",
+      "politics:NO_ELIGIBLE_EVENT",
+      "crypto:PUBLISHED",
+    ]);
+    expect(new Set(createTools.ranSteps).size).toBe(createTools.ranSteps.length);
+
+    // 4. Stops immediately on global budget/rate blocks instead of retrying other categories
+    const blockedStore = createFakeStore();
+    const blockedPrisma = {
+      ...(blockedStore.db.prisma as unknown as Record<string, unknown>),
+      market: { count: vi.fn(async () => 0) },
+      agentTask: {
+        ...((blockedStore.db.prisma as unknown as { agentTask: Record<string, unknown> }).agentTask),
+        findFirst: vi.fn(async () => null),
+      },
+    };
+    const blockedFinance = {
+      ...finance,
+      reserve: vi.fn(async () => {
+        throw new WorkflowBlocked("DAILY_TREASURY_LIMIT");
+      }),
+    };
+    const blockedTools = makeStepTools();
+    const blocked = await executeEnsureActiveMarket({
+      eventData: { triggerSource: "cron", preferredCategory: "crypto" },
+      step: blockedTools.marketStep,
+      withContext: async (_ctxOpts, fn) =>
+        fn({
+          env: {},
+          repoRoot: ".",
+          runtime: { appStage: "qa", autonomousExecutionEnabled: true } as never,
+          workflowConfig: parseWorkflowConfig({ ENABLE_EVENT_DISCOVERY: "true" }),
+          oracleConfig: {} as never,
+          tradingConfig: {} as never,
+          db: { prisma: blockedPrisma, disconnect: async () => undefined } as never,
+          rpc: {} as never,
+          boot: { mode: "verified_ready", signingEnabled: true } as never,
+          keeper: {} as never,
+          finance: blockedFinance,
+          model,
+          providers: {
+            pyth: null,
+            exchange: { id: "coinbase-exchange", discoverEvents: discoverCrypto },
+            sports: { id: "espn-scoreboard", discoverEvents: discoverEmpty },
+            weather: { id: "nws-weather", discoverEvents: discoverEmpty },
+            politics: { id: "federal-register", discoverEvents: discoverEmpty },
+          } as never,
+          oracleService: {} as never,
+          qaOperatorExecutionAllowed: true,
+          qaScheduledPublishAllowed: true,
+          releaseGates: {
+            identityVerified: true,
+            authorityFrozen: true,
+            fundedTradingVerified: true,
+            oraclePathsVerified: true,
+            escrowVerified: true,
+            redemptionVerified: true,
+            operatorApproved: true,
+          },
+        }),
+      now: () => nowDate,
+    });
+    expect(blocked.status).toBe("BLOCKED");
+    expect(blocked.reason).toBe("DAILY_TREASURY_LIMIT");
+    expect(blocked.attempts).toHaveLength(1);
   });
 });
