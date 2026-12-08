@@ -32,6 +32,7 @@ import { createTradingAnalyticsApp, marketTradeTotals } from "../trading/analyti
 import type { TradingConfig } from "../trading/config";
 import { createTrustAndAdminRoutes } from "./trust-routes";
 import { readOracleState } from "./oracle-state";
+import { buildResearchReportsPayload } from "./research-reports";
 import { buildTribunalCasesPayload, buildTribunalCommunicationsPayload } from "./tribunal";
 import { createOracleApiRoutes, type OracleRuntimeService } from "../oracle";
 import { signedHeaders } from "../external/auth";
@@ -725,12 +726,12 @@ export function createRuntimeApp(params: {
   app.get("/api/research/reports", async (c) => {
     const workflowId = c.req.query("workflowId");
     if (workflowId !== undefined && !/^[a-zA-Z0-9_-]{1,100}$/.test(workflowId)) return c.json({ error: "Invalid research scope." }, 400);
-    const history = await readRecentPublicActivityEvents(db.prisma, 100, config.appStage, { workflowId });
-    const ids = [...new Set(history.flatMap((event) => typeof event.payload.sourceEventId === "string" ? [event.payload.sourceEventId] : []))].slice(0, 20);
-    const reports = ids.length ? await db.prisma.sourceEvent.findMany({ where: { id: { in: ids } }, orderBy: { createdAt: "desc" },
-      select: { id: true, title: true, category: true, providerId: true, observationAtUtc: true, rawPayloadSha256: true,
-        proposals: { where: { market: publicMarketWhere(config.appStage) }, select: { title: true, status: true, market: { select: { id: true } } }, take: 5 } } }) : [];
-    return c.json({ reports: reports.map((report) => ({ ...report, workflow: history.find((event) => event.payload.sourceEventId === report.id)?.type ?? null })) });
+    const payload = await buildResearchReportsPayload({
+      db,
+      stage: config.appStage,
+      workflowId: workflowId || undefined,
+    });
+    return c.json(payload, 200, { "Cache-Control": "public, max-age=8" });
   });
 
   app.get("/api/treasury/overview", async (c) => {
