@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   AccountAddress, BlockHash, CborAccountAddress, Token, TokenAmount, TokenId, TransactionEventTag, TransactionHash, TransactionSummaryType,
   buildAccountSigner, convertEnergyToMicroCcd, parseWallet, unwrap,
@@ -117,7 +118,8 @@ export function createCommerceChain(config: CommerceConfig) {
     const submit: typeof sponsor.submitTransaction = async (signed) => {
       const signedTx = Transaction.finalize(Transaction.signableFromJSON(signed));
       if (signedTx.version !== 1) throw new CommerceError("SPONSORED_TRANSACTION_REQUIRED");
-      const hash = Buffer.from(Transaction.getAccountTransactionHash(signedTx)).toString("hex");
+      // The node hashes the submitted block item, including its kind byte.
+      const hash = createHash("sha256").update(Transaction.serializeBlockItem(signedTx)).digest("hex");
       const parameters = await paymentRpcRead(() => grpc.getBlockChainParameters(consensus.lastFinalizedBlock));
       const fee = convertEnergyToMicroCcd(signedTx.header.energyAmount, parameters).microCcdAmount;
       if (fee > selected.sponsorMaxFee) throw new CommerceError("SPONSOR_FEE_CAP_EXCEEDED");
