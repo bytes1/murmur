@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { cron, NonRetriableError } from "inngest";
 import { z } from "zod";
 import { runAttributedResearch } from "../workflows/research";
@@ -367,8 +368,13 @@ export async function executeMarketCycle(params: {
             }
           : ctx.providers;
         const { events, faults } = await discoverFutureEvents(scopedProviders, now());
+        // Shuffle within each category using the durable slot key. Retries see the same ordering.
+        const ranked = events.map((candidate) => ({
+          candidate,
+          rank: createHash("sha256").update(`${claimed.slotKey}:${candidate.eventId}`).digest("hex"),
+        })).sort((a, b) => a.rank.localeCompare(b.rank));
         let orderedCandidates = categoryOrder.flatMap((cat) =>
-          events.filter((candidate) => candidate.category === cat),
+          ranked.filter(({ candidate }) => candidate.category === cat).map(({ candidate }) => candidate),
         );
         const findStoredEvent = (event: { providerId: string; eventId: string }) => ctx.db.prisma.sourceEvent.findUnique({
           where: { providerId_externalEventId: { providerId: event.providerId, externalEventId: event.eventId } },

@@ -10,6 +10,15 @@ export const PYTH_FEEDS: Readonly<Record<CryptoAsset, string>> = {
 };
 export const NWS_STATION = "KJFK";
 export const NWS_COORDINATES = { latitude: 40.6398, longitude: -73.7789 };
+export const WEATHER_STATIONS = [
+  { id: NWS_STATION, subject: "JFK Airport", coordinates: NWS_COORDINATES },
+  { id: "KLAX", subject: "Los Angeles LAX", coordinates: { latitude: 33.93806, longitude: -118.38889 } },
+  { id: "KORD", subject: "Chicago O'Hare", coordinates: { latitude: 41.9602, longitude: -87.9316 } },
+] as const;
+const cryptoHorizons = [1800, 6 * 3600, 24 * 3600];
+const weatherHorizons = [7200, 24 * 3600, 48 * 3600];
+export const CRYPTO_MAX_LOOKAHEAD_SECONDS = cryptoHorizons.at(-1)!;
+export const WEATHER_MAX_LOOKAHEAD_SECONDS = weatherHorizons.at(-1)!;
 export const ESPN_SPORTS_LEAGUES = [
   { path: "basketball/nba", label: "NBA", durationSeconds: 14_400 },
   { path: "football/nfl", label: "NFL", durationSeconds: 14_400 },
@@ -28,11 +37,11 @@ export const ESPN_FINAL_STATUS_NAMES = new Set([
   "STATUS_FINAL_AET",
 ]);
 export const ESPN_SPORTS_MAX_DELAY_SECONDS = 14_400;
-export const ESPN_SPORTS_MAX_LOOKAHEAD_SECONDS = 72 * 3600;
+export const ESPN_SPORTS_MAX_LOOKAHEAD_SECONDS = 7 * 86_400;
 export const FEDERAL_REGISTER_DOC_TYPES = ["PRESDOCU", "RULE"] as const;
 export type FederalRegisterDocType = (typeof FEDERAL_REGISTER_DOC_TYPES)[number];
 export const FEDERAL_REGISTER_MAX_DELAY_SECONDS = 14_400;
-export const FEDERAL_REGISTER_MAX_LOOKAHEAD_SECONDS = 5 * 86_400;
+export const FEDERAL_REGISTER_MAX_LOOKAHEAD_SECONDS = 7 * 86_400;
 
 export function parseFederalRegisterSourceIdentifier(sourceIdentifier: string): {
   docType: FederalRegisterDocType;
@@ -135,16 +144,19 @@ function evidence(providerId: DataProviderId, query: EvidenceQuery, observation:
     marketId: query.marketId, providerId, normalizedDecimalValue: observation.value };
 }
 
-function cryptoEvent(asset: CryptoAsset, providerId: "coinbase-exchange" | "pyth-hermes", now: Date,
-  reference: SourceObservation, historicalCheck: SourceObservation, sourceIdentifier: string): DiscoveredEvent {
-  const observation = Math.floor(now.getTime() / 900_000) * 900 + 1800;
-  return {
-    eventId: `crypto:${asset}:${observation}`, providerId, category: "crypto", title: `${asset} at ${utc(observation)}`,
-    sourceIdentifier, subject: asset, observationTimestampUtc: utc(observation), tradingEndAtUtc: utc(observation - 60),
-    observationSelection: providerId === "pyth-hermes" ? "FIRST_UPDATE_AT_OR_AFTER" : "EXACT_CANDLE_CLOSE",
-    maxObservationDelaySeconds: providerId === "pyth-hermes" ? maximumPythDelay : 0,
-    referenceKind: "observed", reference, historicalCheck,
-  };
+function cryptoEvents(asset: CryptoAsset, providerId: "coinbase-exchange" | "pyth-hermes", now: Date,
+  reference: SourceObservation, historicalCheck: SourceObservation, sourceIdentifier: string): DiscoveredEvent[] {
+  const boundary = Math.floor(now.getTime() / 900_000) * 900;
+  return cryptoHorizons.map((horizon) => {
+    const observation = boundary + horizon;
+    return {
+      eventId: `crypto:${asset}:${observation}`, providerId, category: "crypto", title: `${asset} at ${utc(observation)}`,
+      sourceIdentifier, subject: asset, observationTimestampUtc: utc(observation), tradingEndAtUtc: utc(observation - 60),
+      observationSelection: providerId === "pyth-hermes" ? "FIRST_UPDATE_AT_OR_AFTER" : "EXACT_CANDLE_CLOSE",
+      maxObservationDelaySeconds: providerId === "pyth-hermes" ? maximumPythDelay : 0,
+      referenceKind: "observed", reference, historicalCheck,
+    };
+  });
 }
 
 async function collect<T>(assets: readonly CryptoAsset[], fetchOne: (asset: CryptoAsset) => Promise<T | null>): Promise<T[]> {
@@ -181,13 +193,13 @@ export function createCoinbaseProvider(assets: readonly CryptoAsset[], request =
       return { sourceUrl: url.href, observedAtUtc: utc(closedAt), rawBytesSha256: result.rawBytesSha256, value, unit: "USD" };
     } catch { throw new ProviderError(id, "INVALID_DATA"); }
   }
-  const discoverEvents = async (now = new Date()) => collect(assets, async (asset) => {
+  const discoverEvents = async (now = new Date()) => (await collect(assets, async (asset) => {
     const seconds = Math.floor(now.getTime() / 1000);
     const close = Math.floor((seconds - 15) / candleSeconds) * candleSeconds;
     const symbol = asset.replace("/", "-");
     const [reference, historical] = await Promise.all([candle(symbol, close, seconds), candle(symbol, close - candleSeconds, seconds)]);
-    return reference && historical ? cryptoEvent(asset, id, now, reference, historical, symbol) : null;
-  });
+    return reference && historical ? cryptoEvents(asset, id, now, reference, historical, symbol) : null;
+  })).flat();
   return { id, supportedCategories: ["crypto"], requiresApiKey: false, discoverEvents, health: health(discoverEvents),
     async fetchEvidence(query) {
       return evidence(id, query, await candle(query.sourceIdentifier, unix(query.observationTimestampUtc), Date.now() / 1000));
@@ -227,12 +239,12 @@ export function createPythProvider(base: string, key: string, assets: readonly C
       return { sourceUrl: url.href, observedAtUtc: utc(timestamp), rawBytesSha256: result!.rawBytesSha256, value, unit: "USD", confidence };
     } catch { throw new ProviderError(id, "INVALID_DATA"); }
   }
-  const discoverEvents = async (now = new Date()) => collect(assets, async (asset) => {
+  const discoverEvents = async (now = new Date()) => (await collect(assets, async (asset) => {
     const seconds = Math.floor(now.getTime() / 1000);
     const feed = PYTH_FEEDS[asset];
     const [reference, history] = await Promise.all([update(feed, seconds), update(feed, seconds, seconds - 180)]);
-    return reference && history ? cryptoEvent(asset, id, now, reference, history, feed) : null;
-  });
+    return reference && history ? cryptoEvents(asset, id, now, reference, history, feed) : null;
+  })).flat();
   return { id, supportedCategories: ["crypto"], requiresApiKey: true, discoverEvents, health: health(discoverEvents),
     async fetchEvidence(query) {
       return evidence(id, query, await update(query.sourceIdentifier, Date.now() / 1000, unix(query.observationTimestampUtc)));
@@ -242,16 +254,16 @@ export function createPythProvider(base: string, key: string, assets: readonly C
 
 export function createWeatherProvider(request = fetch): EventProvider {
   const id = "nws-station";
-  async function observation(target: number): Promise<SourceObservation | null> {
+  async function observation(station: string, target: number): Promise<SourceObservation | null> {
     if (!Number.isInteger(target) || target <= 0 || target > Date.now() / 1000) return null;
-    const url = new URL(`https://api.weather.gov/stations/${NWS_STATION}/observations`);
+    const url = new URL(`https://api.weather.gov/stations/${station}/observations`);
     url.search = new URLSearchParams({ start: utc(target - stationLookbackSeconds), end: utc(target), limit: "100" }).toString();
     const result = await fetchData(id, url, request, { "User-Agent": "Murmur-devnet weather research", Accept: "application/geo+json" });
     const features = record(result?.data).features;
     if (!Array.isArray(features)) return null;
     const reports = features.map((row) => record(record(row).properties))
       .map((row) => ({ timestamp: Date.parse(String(row.timestamp)), temp: record(row.temperature), station: String(row.station) }))
-      .filter((row) => row.station === `https://api.weather.gov/stations/${NWS_STATION}` &&
+      .filter((row) => row.station === `https://api.weather.gov/stations/${station}` &&
         row.timestamp / 1000 <= target && row.timestamp / 1000 >= target - stationLookbackSeconds &&
         row.temp.unitCode === "wmoUnit:degC" && typeof row.temp.value === "string")
       .sort((a, b) => b.timestamp - a.timestamp);
@@ -262,31 +274,45 @@ export function createWeatherProvider(request = fetch): EventProvider {
         rawBytesSha256: result!.rawBytesSha256, value: sourceDecimal(reports[0]!.temp.value), unit: "C" };
     } catch { throw new ProviderError(id, "INVALID_DATA"); }
   }
-  const discoverEvents = async (now = new Date()): Promise<DiscoveredEvent[]> => {
+  async function discoverStation(station: typeof WEATHER_STATIONS[number], now: Date): Promise<DiscoveredEvent[]> {
     const seconds = Math.floor(now.getTime() / 1000);
-    const target = Math.floor(seconds / 3600) * 3600 + 7200;
+    const hour = Math.floor(seconds / 3600) * 3600;
     const forecastUrl = new URL("https://api.open-meteo.com/v1/forecast");
-    forecastUrl.search = new URLSearchParams({ latitude: String(NWS_COORDINATES.latitude), longitude: String(NWS_COORDINATES.longitude),
-      hourly: "temperature_2m", temperature_unit: "celsius", timezone: "UTC", timeformat: "unixtime", forecast_days: "2" }).toString();
-    const [history, forecast] = await Promise.all([observation(seconds), fetchData(id, forecastUrl, request)]);
+    forecastUrl.search = new URLSearchParams({ latitude: String(station.coordinates.latitude), longitude: String(station.coordinates.longitude),
+      hourly: "temperature_2m", temperature_unit: "celsius", timezone: "UTC", timeformat: "unixtime", forecast_days: "3" }).toString();
+    const [history, forecast] = await Promise.all([observation(station.id, seconds), fetchData(id, forecastUrl, request)]);
     const data = record(record(forecast?.data).hourly);
     if (!history || !Array.isArray(data.time) || !Array.isArray(data.temperature_2m) ||
       record(record(forecast?.data).hourly_units).temperature_2m !== "°C" || Number(record(forecast?.data).utc_offset_seconds) !== 0) return [];
-    const index = data.time.findIndex((value) => Number(value) === target);
-    if (index < 0 || typeof data.temperature_2m[index] !== "string") return [];
-    return [{
-      eventId: `weather:${NWS_STATION}:${target}`, providerId: id, category: "weather",
-      title: `JFK Airport temperature at ${utc(target)}`, sourceIdentifier: NWS_STATION, subject: "JFK Airport",
-      observationTimestampUtc: utc(target), tradingEndAtUtc: utc(target - 300),
-      observationSelection: "LATEST_STATION_REPORT_AT_OR_BEFORE", maxObservationDelaySeconds: stationLookbackSeconds,
-      referenceKind: "forecast", historicalCheck: history,
-      reference: { sourceUrl: forecastUrl.href, observedAtUtc: utc(target), rawBytesSha256: forecast!.rawBytesSha256,
-        value: sourceDecimal(data.temperature_2m[index]), unit: "C" },
-    }];
+    const { time, temperature_2m: temperatures } = data;
+    return weatherHorizons.flatMap((horizon): DiscoveredEvent[] => {
+      const target = hour + horizon;
+      const value = temperatures[time.findIndex((entry) => Number(entry) === target)];
+      if (typeof value !== "string") return [];
+      return [{
+        eventId: `weather:${station.id}:${target}`, providerId: id, category: "weather",
+        title: `${station.subject} temperature at ${utc(target)}`, sourceIdentifier: station.id, subject: station.subject,
+        observationTimestampUtc: utc(target), tradingEndAtUtc: utc(target - 300),
+        observationSelection: "LATEST_STATION_REPORT_AT_OR_BEFORE", maxObservationDelaySeconds: stationLookbackSeconds,
+        referenceKind: "forecast", historicalCheck: history,
+        reference: { sourceUrl: forecastUrl.href, observedAtUtc: utc(target), rawBytesSha256: forecast!.rawBytesSha256,
+          value: sourceDecimal(value), unit: "C" },
+      }];
+    });
+  }
+  const discoverEvents = async (now = new Date()) => {
+    const outcomes = await Promise.allSettled(WEATHER_STATIONS.map((station) => discoverStation(station, now)));
+    const events = outcomes.flatMap((result) => result.status === "fulfilled" ? result.value : []);
+    if (!events.length && outcomes.every((result) => result.status === "rejected")) {
+      const failed = outcomes[0];
+      if (failed?.status === "rejected") throw failed.reason;
+    }
+    return events;
   };
   return { id, supportedCategories: ["weather"], requiresApiKey: false, discoverEvents, health: health(discoverEvents),
     async fetchEvidence(query) {
-      return evidence(id, query, query.sourceIdentifier === NWS_STATION ? await observation(unix(query.observationTimestampUtc)) : null);
+      return evidence(id, query, WEATHER_STATIONS.some((station) => station.id === query.sourceIdentifier)
+        ? await observation(query.sourceIdentifier, unix(query.observationTimestampUtc)) : null);
     },
   };
 }
@@ -394,21 +420,39 @@ export function createEspnSportsProvider(
   const leagues = ESPN_SPORTS_LEAGUES.filter((l) => leaguePaths.includes(l.path));
 
   async function discoverLeague(league: EspnSportsLeague, now: Date): Promise<DiscoveredEvent[]> {
-    const scoreboardUrl = new URL(`https://site.api.espn.com/apis/site/v2/sports/${league.path}/scoreboard`);
-    const result = await fetchData(id, scoreboardUrl, request);
-    const events = record(result?.data).events;
-    if (!result || !Array.isArray(events)) return [];
-
     const nowSeconds = Math.floor(now.getTime() / 1000);
     const minKickoff = nowSeconds + 600; // at least 10m out so tradingEnd (kickoff - 5m) >= 5m lead
     const maxKickoff = nowSeconds + ESPN_SPORTS_MAX_LOOKAHEAD_SECONDS;
+    const scoreboard = `https://site.api.espn.com/apis/site/v2/sports/${league.path}/scoreboard`;
+    const daySeconds = 86_400;
+    const firstDay = Math.floor(nowSeconds / daySeconds) * daySeconds;
+    // The scoreboard API supports a single date. Keep the source and hash for each day's games.
+    const days = 1 + Math.floor(ESPN_SPORTS_MAX_LOOKAHEAD_SECONDS / daySeconds);
+    const schedules = await Promise.allSettled(Array.from({ length: days }, async (_, offset) => {
+      const url = new URL(scoreboard);
+      url.searchParams.set("dates", utc(firstDay + offset * daySeconds).slice(0, 10).replaceAll("-", ""));
+      const result = await fetchData(id, url, request);
+      const events = record(result?.data).events;
+      return result && Array.isArray(events)
+        ? events.map((event) => ({ ev: record(event), sourceUrl: url.href, rawBytesSha256: result.rawBytesSha256 }))
+        : [];
+    }));
     const discovered: DiscoveredEvent[] = [];
-
-    for (const rawEv of events) {
+    const listedEvents = schedules.flatMap((result) => result.status === "fulfilled" ? result.value : []);
+    const kickoffOrder = listedEvents.map(({ ev, sourceUrl, rawBytesSha256 }) => {
+      const firstCompetition = Array.isArray(ev.competitions) ? record(ev.competitions[0]) : {};
+      return { ev, sourceUrl, rawBytesSha256, kickoff: parseEspnEventDateSeconds(firstCompetition.date ?? ev.date) };
+    }).filter(({ kickoff }) => kickoff >= minKickoff && kickoff <= maxKickoff)
+      .sort((a, b) => a.kickoff - b.kickoff);
+    // Sample both ends of the week while keeping the per-league evidence request budget.
+    const scheduled = kickoffOrder.map((_, index) => index % 2
+      ? kickoffOrder[kickoffOrder.length - 1 - Math.floor(index / 2)]!
+      : kickoffOrder[index / 2]!);
+    for (const { ev, kickoff, sourceUrl, rawBytesSha256 } of scheduled) {
       if (discovered.length >= 2) break;
-      const ev = record(rawEv);
       const eventId = String(ev.id ?? "");
-      if (!/^\d{5,15}$/.test(eventId)) continue;
+      const candidateId = `sports:${league.label.toLowerCase()}:${eventId}`;
+      if (!/^\d{5,15}$/.test(eventId) || discovered.some((event) => event.eventId === candidateId)) continue;
       const comps = ev.competitions;
       if (!Array.isArray(comps) || comps.length === 0) continue;
       const comp = record(comps[0]);
@@ -416,9 +460,6 @@ export function createEspnSportsProvider(
       if (statusType.state !== "pre" || statusType.name !== "STATUS_SCHEDULED" || statusType.completed === true) {
         continue;
       }
-      const kickoff = parseEspnEventDateSeconds(comp.date ?? ev.date);
-      if (!Number.isFinite(kickoff) || kickoff < minKickoff || kickoff > maxKickoff) continue;
-
       const competitors = comp.competitors;
       if (!Array.isArray(competitors) || competitors.length !== 2) continue;
       const home = competitors.map(record).find((c) => c.homeAway === "home");
@@ -434,7 +475,7 @@ export function createEspnSportsProvider(
       const awayLabel = cleanTeamLabel(awayTeam.shortDisplayName ?? awayTeam.abbreviation, "Away");
       if (!homeLabel || !awayLabel || homeLabel === awayLabel) continue;
 
-      const eventUrl = new URL(`https://site.api.espn.com/apis/site/v2/sports/${league.path}/scoreboard/${eventId}`);
+      const eventUrl = new URL(`${scoreboard}/${eventId}`);
       const eventDetail = await fetchData(id, eventUrl, request).catch(() => null);
       if (!eventDetail) continue;
 
@@ -444,7 +485,7 @@ export function createEspnSportsProvider(
       const sourceIdentifier = `${league.path}:${eventId}:${homeId}`;
 
       discovered.push({
-        eventId: `sports:${league.label.toLowerCase()}:${eventId}`,
+        eventId: candidateId,
         providerId: id,
         category: "sports",
         title: `${league.label}: ${subject}`,
@@ -463,9 +504,9 @@ export function createEspnSportsProvider(
           unit: "WIN",
         },
         historicalCheck: {
-          sourceUrl: scoreboardUrl.href,
+          sourceUrl,
           observedAtUtc: utc(nowSeconds),
-          rawBytesSha256: result.rawBytesSha256,
+          rawBytesSha256,
           value: "0",
           unit: "WIN",
         },
@@ -511,32 +552,28 @@ export function createEspnSportsProvider(
   };
 }
 
-function nextUsFederalRegisterDate(now: Date): {
+function upcomingFederalRegisterDates(now: Date): {
   dateIso: string;
   tradingEndSeconds: number;
   observationSeconds: number;
-} {
+}[] {
   const nowSeconds = Math.floor(now.getTime() / 1000);
   const baseDay = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) / 1000;
-  for (let offsetDays = 0; offsetDays <= 5; offsetDays++) {
+  const dates = [];
+  for (let offsetDays = 0; offsetDays <= 7; offsetDays++) {
     const dayStart = baseDay + offsetDays * 86_400;
     const dow = new Date(dayStart * 1000).getUTCDay();
     if (dow === 0 || dow === 6) continue; // Federal Register publishes Mon–Fri
     const tradingEndSeconds = dayStart + 12 * 3600; // 12:00 UTC (before ~13:45 UTC daily issue)
-    if (tradingEndSeconds >= nowSeconds + 600) {
-      return {
+    if (tradingEndSeconds >= nowSeconds + 600 && dayStart + 16 * 3600 <= nowSeconds + FEDERAL_REGISTER_MAX_LOOKAHEAD_SECONDS) {
+      dates.push({
         dateIso: new Date(dayStart * 1000).toISOString().slice(0, 10),
         tradingEndSeconds,
         observationSeconds: dayStart + 16 * 3600, // 16:00 UTC (post-publication)
-      };
+      });
     }
   }
-  const fallbackStart = baseDay + 86_400;
-  return {
-    dateIso: new Date(fallbackStart * 1000).toISOString().slice(0, 10),
-    tradingEndSeconds: fallbackStart + 12 * 3600,
-    observationSeconds: fallbackStart + 16 * 3600,
-  };
+  return dates;
 }
 
 export function buildFederalRegisterCountUrl(
@@ -566,7 +603,7 @@ export function createFederalRegisterProvider(
 
   async function discoverEvents(now = new Date()): Promise<DiscoveredEvent[]> {
     const nowSeconds = Math.floor(now.getTime() / 1000);
-    const target = nextUsFederalRegisterDate(now);
+    const targets = upcomingFederalRegisterDates(now);
     const recentUrl = new URL("https://www.federalregister.gov/api/v1/documents.json");
     recentUrl.searchParams.set("per_page", "1");
     recentUrl.searchParams.set("order", "newest");
@@ -585,11 +622,10 @@ export function createFederalRegisterProvider(
       const latestCount = parseFederalRegisterCount(checkRes.data);
       if (latestCount === null) continue;
 
-      const targetUrl = buildFederalRegisterCountUrl(target.dateIso, docType);
       const isPres = docType === "PRESDOCU";
       const referenceThreshold = isPres ? "1" : String(Math.max(5, Math.min(20, latestCount || 5)));
 
-      discovered.push({
+      for (const target of targets) discovered.push({
         eventId: `politics:fedreg:${docType.toLowerCase()}:${target.dateIso}`,
         providerId: id,
         category: "politics",
@@ -604,7 +640,7 @@ export function createFederalRegisterProvider(
         maxObservationDelaySeconds: FEDERAL_REGISTER_MAX_DELAY_SECONDS,
         referenceKind: "forecast",
         reference: {
-          sourceUrl: targetUrl.href,
+          sourceUrl: buildFederalRegisterCountUrl(target.dateIso, docType).href,
           observedAtUtc: utc(target.observationSeconds),
           rawBytesSha256: recentRes.rawBytesSha256,
           value: referenceThreshold,

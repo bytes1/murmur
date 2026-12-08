@@ -2,13 +2,14 @@ import { z } from "zod";
 import { hashCanonicalJson } from "@murmur/core";
 import {
   CRYPTO_ASSETS,
+  CRYPTO_MAX_LOOKAHEAD_SECONDS,
   ESPN_SPORTS_MAX_DELAY_SECONDS,
   ESPN_SPORTS_MAX_LOOKAHEAD_SECONDS,
   FEDERAL_REGISTER_MAX_DELAY_SECONDS,
   FEDERAL_REGISTER_MAX_LOOKAHEAD_SECONDS,
   normalizeDecimal,
-  NWS_COORDINATES,
-  NWS_STATION,
+  WEATHER_MAX_LOOKAHEAD_SECONDS,
+  WEATHER_STATIONS,
   parseEspnSourceIdentifier,
   parseFederalRegisterSourceIdentifier,
   PYTH_FEEDS,
@@ -65,7 +66,7 @@ function allowedSource(raw: string, origin: string, path: string) {
   const url = new URL(raw);
   return url.origin === origin && !url.username && !url.password && url.pathname.startsWith(path) &&
     [...url.searchParams.keys()].every((key) => ["ids[]", "parsed", "start", "end", "granularity", "limit",
-      "latitude", "longitude", "hourly", "temperature_unit", "timezone", "timeformat", "forecast_days",
+      "latitude", "longitude", "hourly", "temperature_unit", "timezone", "timeformat", "forecast_days", "dates",
       "conditions[type][]", "conditions[publication_date][is]", "per_page", "order"].includes(key));
 }
 
@@ -87,7 +88,7 @@ export function validateEvent(event: CandidateEvent, config: WorkflowConfig, now
     if (!["pyth-hermes", "coinbase-exchange"].includes(event.providerId) || (isPyth && !config.pythKey) ||
       event.sourceIdentifier !== expectedId || event.observationSelection !== selection || event.maxObservationDelaySeconds !== delay ||
       event.eventId !== `crypto:${asset}:${observation / 1000}` || observation % 900_000 !== 0 ||
-      observation - end !== 60_000 || observation - current > 1_800_000 || event.referenceKind !== "observed" ||
+      observation - end !== 60_000 || observation - current > CRYPTO_MAX_LOOKAHEAD_SECONDS * 1000 || event.referenceKind !== "observed" ||
       event.reference.unit !== "USD" || event.historicalCheck.unit !== "USD" ||
       reference > current || current - reference > 600_000 || historical >= reference || reference - historical > 600_000 ||
       compareFixedPointDecimals(event.reference.value, "0") <= 0 ||
@@ -96,15 +97,19 @@ export function validateEvent(event: CandidateEvent, config: WorkflowConfig, now
     }
     return;
   }
-  if (event.category === "weather" && config.weatherEnabled && event.providerId === "nws-station" &&
-    event.subject === "JFK Airport" && event.sourceIdentifier === NWS_STATION &&
-    event.eventId === `weather:${NWS_STATION}:${observation / 1000}` && observation % 3_600_000 === 0 &&
-    observation - end === 300_000 && observation - current <= 7_200_000 &&
+  const station = WEATHER_STATIONS.find((item) => item.id === event.sourceIdentifier);
+  const forecast = station && event.category === "weather" ? new URL(event.reference.sourceUrl).searchParams : null;
+  if (event.category === "weather" && config.weatherEnabled && event.providerId === "nws-station" && station &&
+    event.subject === station.subject &&
+    event.eventId === `weather:${station.id}:${observation / 1000}` && observation % 3_600_000 === 0 &&
+    observation - end === 300_000 && observation - current <= WEATHER_MAX_LOOKAHEAD_SECONDS * 1000 &&
     event.referenceKind === "forecast" && reference === observation && historical <= current && current - historical <= 3_600_000 &&
     event.reference.unit === "C" && event.historicalCheck.unit === "C" &&
     event.observationSelection === "LATEST_STATION_REPORT_AT_OR_BEFORE" && event.maxObservationDelaySeconds === 3600 &&
     allowedSource(event.reference.sourceUrl, "https://api.open-meteo.com", "/v1/forecast") &&
-    allowedSource(event.historicalCheck.sourceUrl, "https://api.weather.gov", `/stations/${NWS_STATION}/observations`)) return;
+    forecast?.get("latitude") === String(station.coordinates.latitude) &&
+    forecast.get("longitude") === String(station.coordinates.longitude) &&
+    allowedSource(event.historicalCheck.sourceUrl, "https://api.weather.gov", `/stations/${station.id}/observations`)) return;
   if (event.category === "sports" && config.sportsEnabled && event.providerId === "espn-scoreboard") {
     const parsedSports = parseEspnSourceIdentifier(event.sourceIdentifier);
     if (
@@ -194,7 +199,9 @@ export function questionTemplates(event: CandidateEvent) {
       GTE: `Will US post >=${threshold} Federal Rules on ${pubDate}?`,
     };
   }
-  const time = event.observationTimestampUtc.slice(11, 16) + " UTC";
+  const target = event.observationTimestampUtc;
+  const leadHours = (Date.parse(target) - Date.parse(event.historicalCheck.observedAtUtc)) / 3_600_000;
+  const time = leadHours >= 3 ? target.slice(5, 16).replace("T", " ") + "Z" : target.slice(11, 16) + " UTC";
   const threshold = normalizeDecimal(event.reference.value);
   const amount = event.reference.unit === "USD" ? `$${threshold}` : `${threshold} C`;
   return {
@@ -243,7 +250,8 @@ export async function validateProposal(eventInput: unknown, output: unknown, con
     missingDataPolicy: "ESCALATE", maxConfidenceBps: provider === "pyth-hermes" ? 50 : null,
     referenceKind: event.referenceKind,
     sourceUrl: isSports || isPolitics ? event.reference.sourceUrl : event.historicalCheck.sourceUrl,
-    coordinates: event.category === "weather" ? NWS_COORDINATES : null, challengePolicy: config.oraclePolicy,
+    coordinates: event.category === "weather" ? WEATHER_STATIONS.find((station) => station.id === event.sourceIdentifier)!.coordinates : null,
+    challengePolicy: config.oraclePolicy,
   } as const;
   const { canonical, sha256: rulesHash } = await hashCanonicalJson(rules);
   const { sha256: canonicalKey } = await hashCanonicalJson({

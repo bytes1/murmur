@@ -117,7 +117,7 @@ export async function discoverFutureEvents(
     discover(providers.sports ?? null),
     discover(providers.politics ?? null),
   ]);
-  const fallback = !primary.length || primary.length < 3 ? await discover(providers.exchange) : [];
+  const fallback = new Set(primary.map((event) => event.subject)).size < 3 ? await discover(providers.exchange) : [];
   const covered = new Set(primary.map((event) => event.eventId));
   return {
     events: [...primary, ...fallback.filter((event) => !covered.has(event.eventId)), ...sports, ...weather, ...politics],

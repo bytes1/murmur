@@ -11,7 +11,7 @@ import {
   CRYPTO_ASSETS,
   extractEspnMatchResult,
   normalizeDecimal,
-  NWS_STATION,
+  WEATHER_STATIONS,
   parseEspnSourceIdentifier,
   parseFederalRegisterCount,
   parseFederalRegisterSourceIdentifier,
@@ -280,7 +280,7 @@ async function fetchNwsHistorical(
   const lookback =
     req.maxObservationDelaySeconds ?? DEFAULT_STATION_LOOKBACK_SECONDS;
   const now = Math.floor(opts.nowSeconds?.() ?? Date.now() / 1000);
-  if (station !== NWS_STATION || !Number.isInteger(target) || target <= 0) {
+  if (!WEATHER_STATIONS.some((item) => item.id === station) || !Number.isInteger(target) || target <= 0) {
     throw new ProviderError(provider, "INVALID_DATA");
   }
   if (target > now) return null;

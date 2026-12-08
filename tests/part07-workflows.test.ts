@@ -31,13 +31,18 @@ function draft(event: DiscoveredEvent) {
 
 describe("Part 07 future-event providers", () => {
   it("discovers a future UTC candle market and preserves its complete source decimal lexeme", async () => {
-    const event = await sample();
-    expect(event.observationTimestampUtc).toBe("2026-12-01T09:30:00.000Z");
-    expect(event.reference.value).toBe("123.123456789012345678");
-    expect(event.reference.observedAtUtc).toBe("2026-12-01T09:00:00.000Z");
+    const events = await coinbase.discoverEvents(now);
+    expect(events.map((event) => event.observationTimestampUtc)).toEqual([
+      "2026-12-01T09:30:00.000Z", "2026-12-01T15:00:00.000Z", "2026-12-02T09:00:00.000Z",
+    ]);
+    const [event, , nextDay] = events;
+    expect(questionTemplates(nextDay!).GTE).toContain("12-02 09:00Z");
+    await expect(validateProposal(nextDay!, draft(nextDay!), settings, now)).resolves.toBeDefined();
+    expect(event?.reference.value).toBe("123.123456789012345678");
+    expect(event?.reference.observedAtUtc).toBe("2026-12-01T09:00:00.000Z");
     const result = await coinbase.fetchEvidence({ marketId: "fixture", sourceIdentifier: "SOL-USD",
       observationTimestampUtc: "2026-12-01T09:00:00.000Z", maxObservationDelaySeconds: 0 });
-    expect(result?.normalizedDecimalValue).toBe(event.reference.value);
+    expect(result?.normalizedDecimalValue).toBe(event?.reference.value);
   });
 
   it("rejects invalid symbols, missing exact candle and non-UTC inputs without using a latest quote", async () => {
@@ -82,12 +87,19 @@ describe("Part 07 future-event providers", () => {
     const http = (observation: boolean): typeof fetch => async (targetUrl) => {
       const url = new URL(String(targetUrl));
       if (url.hostname === "api.open-meteo.com") return Response.json({ utc_offset_seconds: 0, hourly_units: { temperature_2m: "°C" },
-        hourly: { time: [target], temperature_2m: [4.5] } });
-      return Response.json({ features: observation ? [{ properties: { station: "https://api.weather.gov/stations/KJFK",
+        hourly: { time: [target, target + 22 * 3600, target + 46 * 3600], temperature_2m: [4.5, 5.1, 3.2] } });
+      const stationId = url.pathname.split("/")[2];
+      return Response.json({ features: observation ? [{ properties: { station: `https://api.weather.gov/stations/${stationId}`,
         timestamp: "2026-12-01T08:51:00Z", temperature: { value: 3.1, unitCode: "wmoUnit:degC" } } }] : [] });
     };
     const provider = createWeatherProvider(http(true));
-    const event = (await provider.discoverEvents(now))[0]!;
+    const events = await provider.discoverEvents(now);
+    expect(events).toHaveLength(9);
+    expect(new Set(events.map((candidate) => candidate.sourceIdentifier))).toEqual(new Set(["KJFK", "KLAX", "KORD"]));
+    const event = events[0]!;
+    const chicago = events.find((candidate) => candidate.sourceIdentifier === "KORD" &&
+      candidate.observationTimestampUtc === "2026-12-03T09:00:00.000Z")!;
+    await expect(validateProposal(chicago, draft(chicago), settings, now)).resolves.toBeDefined();
     expect(event.referenceKind).toBe("forecast");
     expect(event.reference.value).toBe("4.5");
     expect(event.historicalCheck.value).toBe("3.1");

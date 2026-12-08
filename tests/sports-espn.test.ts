@@ -135,20 +135,30 @@ describe("ESPN sports provider, Sentinel rules, deterministic oracle, and Innges
   };
 
   it("discovers scheduled ESPN games, passes Sentinel validation, and resolves deterministically across win/loss/draw/incomplete", async () => {
+    const laterGame = {
+      ...scheduledNbaEvent,
+      id: "401937104",
+      date: "2026-12-12T00:00Z",
+      competitions: [{ ...scheduledNbaEvent.competitions[0], date: "2026-12-12T00:00Z" }],
+    };
     const mockFetch: typeof fetch = async (input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      if (url.endsWith("/basketball/nba/scoreboard")) {
-        return mockJsonResponse({ events: [scheduledNbaEvent] });
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.pathname.endsWith("/basketball/nba/scoreboard")) {
+        const date = url.searchParams.get("dates");
+        return mockJsonResponse({ events: date === "20261207" ? [scheduledNbaEvent] : date === "20261211" ? [laterGame] : [] });
       }
-      if (url.endsWith("/basketball/nba/scoreboard/401937103")) {
+      if (url.pathname.endsWith("/basketball/nba/scoreboard/401937103")) {
         return mockJsonResponse(scheduledNbaEvent);
+      }
+      if (url.pathname.endsWith("/basketball/nba/scoreboard/401937104")) {
+        return mockJsonResponse(laterGame);
       }
       return mockJsonResponse({ events: [] });
     };
 
     const provider = createEspnSportsProvider(["basketball/nba"], mockFetch);
     const events = await provider.discoverEvents(now);
-    expect(events).toHaveLength(1);
+    expect(events).toHaveLength(2);
     const ev = events[0]!;
     expect(ev.category).toBe("sports");
     expect(ev.providerId).toBe("espn-scoreboard");
@@ -157,6 +167,9 @@ describe("ESPN sports provider, Sentinel rules, deterministic oracle, and Innges
 
     const config = parseWorkflowConfig({ ENABLE_SPORTS_DISCOVERY: "true" });
     expect(() => validateEvent(ev, config, now)).not.toThrow();
+    expect(events[1]?.tradingEndAtUtc).toBe("2026-12-11T23:55:00.000Z");
+    expect(new URL(events[1]!.historicalCheck.sourceUrl).searchParams.get("dates")).toBe("20261211");
+    expect(() => validateEvent(events[1]!, config, now)).not.toThrow();
 
     const templates = questionTemplates(ev);
     expect(templates.GT).toBe("Will Pacers beat Heat (NBA)?");
@@ -300,7 +313,8 @@ describe("ESPN sports provider, Sentinel rules, deterministic oracle, and Innges
 
     const provider = createFederalRegisterProvider(["PRESDOCU", "RULE"], mockFetch);
     const events = await provider.discoverEvents(now);
-    expect(events).toHaveLength(2);
+    expect(events).toHaveLength(10);
+    expect(events.some((event) => event.sourceIdentifier === "RULE:2026-12-14")).toBe(true);
     const pres = events[0]!;
     expect(pres.category).toBe("politics");
     expect(pres.providerId).toBe("federal-register");
