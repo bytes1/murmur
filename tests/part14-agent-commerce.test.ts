@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
+import { TrustFault } from "@murmur/concordium";
 import { EXECUTION_AGENTS, hashCanonicalJson } from "@murmur/core";
 import { readPublicActivityEventsAfter } from "@murmur/database";
 import { deriveSolanaKeypairFromMasterSeed } from "@murmur/solana/server";
@@ -635,9 +636,13 @@ describe("Part 14: Concordium x402 agent commerce & service economy", () => {
     });
     const { chain, getSignCalls, getSettleCalls } = makeFakeChain();
     const identity = createCommerceIdentity(config, runtime, { config: { owner: ATLAS_ADDR } } as unknown as Keeper, boot);
+    const participantTokens = { atlasToken: "11", sageToken: "42" };
     const verifiedIdentity = {
       ...identity,
-      verifyParticipants: vi.fn(async () => ({ atlasToken: "11", sageToken: "42" })),
+      verifyParticipants: vi.fn(async () => participantTokens)
+        .mockResolvedValueOnce(participantTokens)
+        .mockResolvedValueOnce(participantTokens)
+        .mockRejectedValueOnce(new TrustFault("REGISTRY_UNAVAILABLE")),
     };
     const model = {
       id: "google/gemini-test-fixture",
@@ -684,6 +689,7 @@ describe("Part 14: Concordium x402 agent commerce & service economy", () => {
     expect(delivered.transactionHash).toBe(SAMPLE_TX_HASH);
     expect(delivered.sponsorFeeAtomic).toBe(31_500n);
     expect(typeof delivered.reportHash).toBe("string");
+    expect(verifiedIdentity.verifyParticipants).toHaveBeenCalledTimes(4);
     expect(getSignCalls()).toBe(1);
     expect(getSettleCalls()).toBe(1);
 

@@ -22,6 +22,19 @@ function walletSigner(exportJson: string | null, address: string) {
   }
 }
 
+async function paymentRpcRead<T>(read: () => Promise<T>, canRetry = true): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof CommerceError) throw error;
+    if (canRetry && error instanceof Error && error.name === "RpcError" && "code" in error &&
+        (error.code === "UNAVAILABLE" || error.code === "DEADLINE_EXCEEDED")) {
+      return paymentRpcRead(read, false);
+    }
+    throw new CommerceError("CONCORDIUM_PAYMENT_RPC_UNAVAILABLE");
+  }
+}
+
 export function createCommerceChain(config: CommerceConfig) {
   const grpc = createConcordiumTestnetGrpcClient();
   const assertTestnet = async () => {
@@ -97,7 +110,7 @@ export function createCommerceChain(config: CommerceConfig) {
   async function settle(payload: PaymentPayload, accepted: PaymentRequirements,
     beforeSubmit: (hash: string, maxEstimatedFee: bigint) => Promise<void>) {
     const selected = purchaseConfig(config);
-    const consensus = await assertTestnet();
+    const consensus = await paymentRpcRead(assertTestnet);
     const [host, port] = CONCORDIUM_TESTNET_CONFIG.grpcEndpoint.split(":") as [string, string];
     const sponsor = toConcordiumFacilitatorSigner(selected.sponsor, walletSigner(config.sponsorWallet, selected.sponsor),
       { host, port: Number(port), network: SAGE_SERVICE.network, useTls: true });
@@ -105,10 +118,12 @@ export function createCommerceChain(config: CommerceConfig) {
       const signedTx = Transaction.finalize(Transaction.signableFromJSON(signed));
       if (signedTx.version !== 1) throw new CommerceError("SPONSORED_TRANSACTION_REQUIRED");
       const hash = Buffer.from(Transaction.getAccountTransactionHash(signedTx)).toString("hex");
-      const parameters = await grpc.getBlockChainParameters(consensus.lastFinalizedBlock);
+      const parameters = await paymentRpcRead(() => grpc.getBlockChainParameters(consensus.lastFinalizedBlock));
       const fee = convertEnergyToMicroCcd(signedTx.header.energyAmount, parameters).microCcdAmount;
       if (fee > selected.sponsorMaxFee) throw new CommerceError("SPONSOR_FEE_CAP_EXCEEDED");
-      if ((await balance(selected.sponsor, CCD_ASSET_IDENTIFIER)) < fee) throw new CommerceError("INSUFFICIENT_SPONSOR_BALANCE");
+      if ((await paymentRpcRead(() => balance(selected.sponsor, CCD_ASSET_IDENTIFIER))) < fee) {
+        throw new CommerceError("INSUFFICIENT_SPONSOR_BALANCE");
+      }
       await beforeSubmit(hash, selected.sponsorMaxFee);
       const actual = await grpc.sendTransaction(signedTx);
       if (actual.toString() !== hash) throw new CommerceError("CONCORDIUM_TRANSACTION_HASH_MISMATCH");

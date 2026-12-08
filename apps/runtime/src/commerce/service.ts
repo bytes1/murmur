@@ -5,6 +5,7 @@ import {
   encodePaymentResponseHeader, encodePaymentSignatureHeader,
 } from "@x402/core/http";
 import type { PaymentPayload, PaymentRequired } from "@x402/core/types";
+import { TrustFault } from "@murmur/concordium";
 import { hashCanonicalJson } from "@murmur/core";
 import { Prisma, type MurmurDatabase } from "@murmur/database";
 import { z } from "zod";
@@ -13,7 +14,7 @@ import type { MurmurDurableScheduler } from "../scheduler/boss";
 import { MURMUR_QUEUES as queues } from "../scheduler/boss";
 import { INNGEST_JOB_NAMES } from "../inngest/client";
 import type { WorkflowConfig } from "../workflows/config";
-import { eventSchema, POLICY_VERSION, researchSchema, validateEvent, WorkflowBlocked } from "../workflows/proposals";
+import { eventSchema, POLICY_VERSION, PolicyRejection, researchSchema, validateEvent, WorkflowBlocked } from "../workflows/proposals";
 import { runAttributedResearch, type ResearchModel } from "../workflows/research";
 import { CommerceError, purchaseConfig, SAGE_SERVICE, type CommerceConfig } from "./config";
 import type { CommerceChain } from "./concordium";
@@ -32,8 +33,22 @@ const reportDraft = z.object({
     historical: z.object({ value: z.string(), unit: z.string(), observedAtUtc: z.string() }) }),
 }).strict();
 
-function safeReason(error: unknown) {
-  return error instanceof CommerceError ? error.code : "COMMERCE_DEPENDENCY_UNAVAILABLE";
+function safeReason(error: unknown, fallback = "COMMERCE_DEPENDENCY_UNAVAILABLE") {
+  return error instanceof CommerceError || error instanceof TrustFault ||
+    error instanceof PolicyRejection || error instanceof WorkflowBlocked ? error.code : fallback;
+}
+
+async function verifyIdentity(read: () => Promise<unknown>) {
+  try {
+    await read();
+  } catch (error) {
+    if (!(error instanceof TrustFault) || error.code !== "REGISTRY_UNAVAILABLE") {
+      throw new CommerceError(safeReason(error, "PAYMENT_IDENTITY_CHECK_UNAVAILABLE"));
+    }
+    await read().catch((retryError: unknown) => {
+      throw new CommerceError(safeReason(retryError, "PAYMENT_IDENTITY_CHECK_UNAVAILABLE"));
+    });
+  }
 }
 
 function resource(config: CommerceConfig) {
@@ -256,10 +271,17 @@ export function createCommerceService(deps: {
       await comparePayload(payload, accepted, config.resourceUrl);
       const attempt = await repo.change(row, "PAYMENT_VERIFYING", { nextAttemptAt: new Date(Date.now() + 60_000) }, "payment_verifying");
       try {
-        await Promise.all([identity.verifyParticipants(), eventFor(row.sourceEventId, row.eventHash)]);
+        await Promise.all([
+          verifyIdentity(() => identity.verifyParticipants()),
+          eventFor(row.sourceEventId, row.eventHash).catch((error: unknown) => {
+            throw new CommerceError(safeReason(error, "PAYMENT_SOURCE_CHECK_UNAVAILABLE"));
+          }),
+        ]);
         const settled = await chain.settle(payload, accepted, async (hash, fee) => {
           checkAuthorization(await load(row.id));
           await repo.beforeSubmit(attempt, hash, fee);
+        }).catch((error: unknown) => {
+          throw new CommerceError(safeReason(error, "CONCORDIUM_PAYMENT_SETTLEMENT_UNAVAILABLE"));
         });
         const pending = await load(row.id);
         if (!pending.transactionHash) throw new CommerceError("PAYMENT_VERIFICATION_OR_SUBMISSION_DENIED");
