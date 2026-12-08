@@ -18,7 +18,7 @@ import type { RuntimeConfig } from "../config";
 import { GovernedMarketService } from "../markets/service";
 import type { FinancialWorkflow } from "./index";
 import { MIN_TRADE_LEAD_SECONDS, validateEvent, eventSchema, POLICY_VERSION, WorkflowBlocked } from "./proposals";
-import type { WorkflowConfig } from "./config";
+import { MIN_MARKET_LIQUIDITY_MICRO, type WorkflowConfig } from "./config";
 
 const financeLock = 714017;
 const reserveLock = 714018;
@@ -122,6 +122,9 @@ export function createFinancialWorkflow(input: {
     if (!proposal.sourceEvent || proposal.policyVersion !== POLICY_VERSION || proposal.selectedMechanism !== "AMM" ||
         proposal.proposerAgentId !== "atlas" || !["APPROVED", "CREATED", "PUBLISHED"].includes(proposal.status) ||
         (!allowPast && proposal.tradingEndAtUtc.getTime() <= Date.now())) throw new WorkflowBlocked("PROPOSAL_NOT_EXECUTABLE");
+    if (!proposal.market?.publishedAt && BigInt(proposal.liquidityMicro) < BigInt(MIN_MARKET_LIQUIDITY_MICRO)) {
+      throw new WorkflowBlocked("LIQUIDITY_BELOW_MINIMUM");
+    }
     const event = eventSchema.parse(proposal.sourceEvent.rawPayloadJson);
     const verifiedRules = await hashCanonicalJson(proposal.resolutionRulesJson as CanonicalJsonValue);
     const savedPolicy = (proposal.resolutionRulesJson as { challengePolicy?: CanonicalJsonValue })?.challengePolicy;

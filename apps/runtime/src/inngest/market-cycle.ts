@@ -4,6 +4,7 @@ import { z } from "zod";
 import { runAttributedResearch } from "../workflows/research";
 import { CommerceError, SAGE_SERVICE } from "../commerce/config";
 import { linkPaidResearch } from "../commerce/repository";
+import { paidResearchIsFresh } from "../commerce/service";
 import {
   evaluateStagePolicy,
   hashCanonicalJson,
@@ -437,9 +438,11 @@ export async function executeMarketCycle(params: {
                 buyerAgentId: SAGE_SERVICE.buyerAgentId, serviceId: SAGE_SERVICE.id,
                 serviceVersion: SAGE_SERVICE.version, sourceEventId: existingEvent.id,
               } },
-              select: { status: true, transactionHash: true },
+              select: { status: true, transactionHash: true, reportJson: true },
             });
-            if (payment?.status === "PAYMENT_FAILED" || (payment?.status === "EXPIRED" && payment.transactionHash)) {
+            if (payment?.status === "PAYMENT_FAILED" || (payment?.status === "EXPIRED" && payment.transactionHash) ||
+                (payment && ["SERVICE_DELIVERED", "SERVICE_CONSUMED"].includes(payment.status) &&
+                  !paidResearchIsFresh(payment.reportJson, now().getTime()))) {
               skippedTerminalPurchase = true;
               continue;
             }

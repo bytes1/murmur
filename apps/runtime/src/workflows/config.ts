@@ -9,6 +9,8 @@ import {
 } from "@murmur/data-providers";
 import { parseModelRouting } from "./model-routing";
 
+export const MIN_MARKET_LIQUIDITY_MICRO = 10_000_000;
+
 function integer(env: Record<string, string | undefined>, key: string, fallback: number, min: number, max: number) {
   const raw = env[key]?.trim() || String(fallback);
   const value = Number(raw);
@@ -38,7 +40,7 @@ export function parseWorkflowConfig(env: Record<string, string | undefined>) {
   if (discoveryIntervalSeconds % 60 !== 0 || 3600 % discoveryIntervalSeconds !== 0) {
     throw new Error("DISCOVERY_INTERVAL_SECONDS must be a whole-minute interval dividing one hour.");
   }
-  const liquidity = integer(env, "DEFAULT_MARKET_LIQUIDITY_MICRO", 50_000_000, 1_000_000, 500_000_000);
+  const liquidity = integer(env, "DEFAULT_MARKET_LIQUIDITY_MICRO", 50_000_000, MIN_MARKET_LIQUIDITY_MICRO, 500_000_000);
   const pythUrl = env.PYTH_API_URL?.trim() || "https://pyth.dourolabs.app/hermes";
   const endpoint = URL.canParse(pythUrl) ? new URL(pythUrl) : null;
   if (!endpoint || endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {

@@ -15,7 +15,7 @@ import {
   PYTH_FEEDS,
 } from "@murmur/data-providers";
 import { compareFixedPointDecimals } from "@murmur/oracle";
-import type { WorkflowConfig } from "./config";
+import { MIN_MARKET_LIQUIDITY_MICRO, type WorkflowConfig } from "./config";
 
 export const POLICY_VERSION = "part07-v1";
 export const MIN_TRADE_LEAD_SECONDS = 330;
@@ -220,9 +220,11 @@ export async function validateProposal(eventInput: unknown, output: unknown, con
   if (draft.question !== questionTemplates(event)[draft.comparison] || new TextEncoder().encode(draft.question).length > 64) {
     throw new PolicyRejection("QUESTION_DOES_NOT_MATCH_RULES");
   }
-  if (BigInt(draft.liquidityMicro) < 1_000_000n || BigInt(draft.liquidityMicro) > BigInt(config.liquidityMicro)) {
+  const proposedLiquidity = BigInt(draft.liquidityMicro);
+  if (proposedLiquidity > BigInt(config.liquidityMicro)) {
     throw new PolicyRejection("LIQUIDITY_OUT_OF_RANGE");
   }
+  if (proposedLiquidity < BigInt(MIN_MARKET_LIQUIDITY_MICRO)) draft.liquidityMicro = String(MIN_MARKET_LIQUIDITY_MICRO);
   const isSports = event.category === "sports";
   const isPolitics = event.category === "politics";
   const parsedPolitics = isPolitics ? parseFederalRegisterSourceIdentifier(event.sourceIdentifier) : null;

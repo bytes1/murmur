@@ -33,6 +33,14 @@ const reportDraft = z.object({
     historical: z.object({ value: z.string(), unit: z.string(), observedAtUtc: z.string() }) }),
 }).strict();
 
+export function paidResearchIsFresh(report: unknown, now = Date.now()) {
+  if (!report || typeof report !== "object" || !("researchedAtUtc" in report) || typeof report.researchedAtUtc !== "string") {
+    return false;
+  }
+  const ageMs = now - Date.parse(report.researchedAtUtc);
+  return ageMs >= 0 && ageMs <= 30 * 60_000;
+}
+
 function safeReason(error: unknown, fallback = "COMMERCE_DEPENDENCY_UNAVAILABLE") {
   return error instanceof CommerceError || error instanceof TrustFault ||
     error instanceof PolicyRejection || error instanceof WorkflowBlocked ? error.code : fallback;
@@ -421,7 +429,7 @@ export function createCommerceService(deps: {
       }
       const { report, reportHash } = await reportFor(row);
       await eventFor(sourceEventId, row.eventHash);
-      if (Date.now() - Date.parse(report.researchedAtUtc) > 30 * 60_000) throw new WorkflowBlocked("PAID_RESEARCH_STALE");
+      if (!paidResearchIsFresh(report)) throw new WorkflowBlocked("PAID_RESEARCH_STALE");
       const parsed = reportDraft.parse(row.reportJson);
       return {
         id: report.id,

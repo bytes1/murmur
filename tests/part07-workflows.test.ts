@@ -183,6 +183,17 @@ describe("Part 07 model and deterministic gates", () => {
     await expect(validateProposal(event, { ...base, preferredMechanism: "PERPS" }, settings, now)).rejects.toThrow();
   });
 
+  it("funds new proposals with at least 10 mUSDC without raising the configured cap", async () => {
+    const event = await sample();
+    const base = draft(event);
+    const minimumCap = parseWorkflowConfig({ DEFAULT_MARKET_LIQUIDITY_MICRO: "10000000" });
+    await expect(validateProposal(event, { ...base, liquidityMicro: "1000000" }, minimumCap, now))
+      .resolves.toMatchObject({ draft: { liquidityMicro: "10000000" } });
+    await expect(validateProposal(event, { ...base, liquidityMicro: "20000000" }, settings, now))
+      .resolves.toMatchObject({ draft: { liquidityMicro: "20000000" } });
+    expect(() => parseWorkflowConfig({ DEFAULT_MARKET_LIQUIDITY_MICRO: "9999999" })).toThrow("Invalid DEFAULT_MARKET_LIQUIDITY_MICRO");
+  });
+
   it("fails closed for disabled execution, absent trust, QA scheduling and stage mismatch", () => {
     const base = { runtimeStage: "public", stage: "public", enabled: true, bootReady: true, releaseGates: DEFAULT_RELEASE_GATES } as const;
     expect(() => checkAutonomousReadiness({ ...base, enabled: false })).toThrow("AUTONOMOUS_EXECUTION_DISABLED");

@@ -2,6 +2,7 @@ import { createCommerceChain } from "../commerce/concordium";
 import { CommerceError, parseCommerceConfig } from "../commerce/config";
 import { createCommerceIdentity } from "../commerce/identity";
 import { createCommerceService, type CommerceService } from "../commerce/service";
+import { PolicyRejection, WorkflowBlocked } from "../workflows/proposals";
 import type { InngestRuntimeContext } from "./context";
 import type { MarketCycleStepTools } from "./market-cycle";
 
@@ -23,11 +24,18 @@ export async function purchaseWorkflowResearch(step: MarketCycleStepTools, run: 
       await service.run(authorization.requestId, taskId);
       const status = await service.purchaseStatus(authorization.requestId);
       if (["SERVICE_DELIVERED", "SERVICE_CONSUMED"].includes(status.status)) {
-        return { status, research: await service.consume(sourceEventId) };
+        try {
+          return { status, research: await service.consume(sourceEventId) };
+        } catch (error) {
+          if (!(error instanceof WorkflowBlocked || error instanceof PolicyRejection || error instanceof CommerceError)) throw error;
+          // Inngest serializes step output across invocations. Preserve a known block as data.
+          return { status, research: null, blockedReason: error.code };
+        }
       }
       return { status, research: null };
     }));
     if (result.research) return result.research;
+    if (result.blockedReason) throw new WorkflowBlocked(result.blockedReason);
     if (["PAYMENT_FAILED", "EXPIRED", "BLOCKED"].includes(result.status.status)) {
       throw new CommerceError(result.status.reason ?? "PAID_RESEARCH_FAILED");
     }

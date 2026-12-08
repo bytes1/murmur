@@ -43,6 +43,32 @@ it("holds the Inngest market until a single Concordium purchase delivers the ver
   expect(sleeps).toEqual([{ id: "wait-concordium-research-0", until: "45s" }]);
 });
 
+it("propagates stale paid research as a workflow block across the Inngest step boundary", async () => {
+  const { marketStep, sleeps } = makeStepTools();
+  const service = {
+    authorize: vi.fn().mockResolvedValue({ requestId: "already-paid" }),
+    run: vi.fn().mockResolvedValue(undefined),
+    purchaseStatus: vi.fn().mockResolvedValue({ status: "SERVICE_DELIVERED" }),
+    consume: vi.fn().mockRejectedValue(new WorkflowBlocked("PAID_RESEARCH_STALE")),
+    recoverSubmitted: vi.fn(),
+  };
+  const step: MarketCycleStepTools = {
+    ...marketStep,
+    async run(id, callback) {
+      try {
+        return JSON.parse(JSON.stringify(await marketStep.run(id, callback)));
+      } catch (error) {
+        throw new Error(error instanceof Error ? error.message : String(error));
+      }
+    },
+  };
+  await expect(purchaseWorkflowResearch(step, (fn) => fn(service), "slot", "source-event"))
+    .rejects.toMatchObject({ code: "PAID_RESEARCH_STALE" });
+  expect(service.authorize).toHaveBeenCalledTimes(1);
+  expect(service.consume).toHaveBeenCalledTimes(1);
+  expect(sleeps).toEqual([]);
+});
+
 async function makeValidCandidateEvent(nowMs: number, leadMs = 450_000) {
   const observationMs = Math.ceil((nowMs + leadMs) / 900_000) * 900_000;
   const tradingEndMs = observationMs - 60_000;
@@ -507,6 +533,16 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
         reference: { ...staleEvent.reference, observedAtUtc: new Date(nowDate.getTime() - 11 * 60_000).toISOString() },
         historicalCheck: { ...staleEvent.historicalCheck, observedAtUtc: new Date(nowDate.getTime() - 15 * 60_000).toISOString() },
       } });
+    // This later observation ranks before the fresh unpaid candidate for the fixed test slot.
+    const stalePaidObservation = Date.parse(event.observationTimestampUtc) + 900_000;
+    const stalePaidEvent = { ...event, eventId: `crypto:BTC/USD:${stalePaidObservation / 1000}`,
+      observationTimestampUtc: new Date(stalePaidObservation).toISOString(),
+      tradingEndAtUtc: new Date(stalePaidObservation - 60_000).toISOString() };
+    store.sourceEvents.set("stale-paid-source", { id: "stale-paid-source", providerId: stalePaidEvent.providerId,
+      externalEventId: stalePaidEvent.eventId, rawPayloadJson: stalePaidEvent });
+    store.researchPayments.set("stale-purchase", { id: "stale-purchase", sourceEventId: "stale-paid-source",
+      buyerAgentId: "atlas", serviceId: "sage-research", serviceVersion: "1", status: "SERVICE_DELIVERED",
+      transactionHash: "d".repeat(64), reportJson: { researchedAtUtc: new Date(nowDate.getTime() - 31 * 60_000).toISOString() } });
     const payment = { requestId: "fixture-paid-research", reportHash: "a".repeat(64), transactionHash: "b".repeat(64) };
     const paidAssessment = { suitable: true, confidenceBps: 7800, summary: "Paid Coinbase research.", uncertainties: [] };
     const commerce = {
@@ -568,7 +604,7 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
         keeper: {} as never,
         finance,
         model,
-        providers: { pyth: null, exchange: { id: "coinbase-exchange", discoverEvents: vi.fn(async () => [expiredEvent, staleEvent, event]) }, weather: null } as never,
+        providers: { pyth: null, exchange: { id: "coinbase-exchange", discoverEvents: vi.fn(async () => [expiredEvent, staleEvent, stalePaidEvent, event]) }, weather: null } as never,
         oracleService: {} as never,
         qaOperatorExecutionAllowed: true,
         releaseGates: {
@@ -633,6 +669,7 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
     expect(commerce.authorize).toHaveBeenCalledTimes(1);
     expect(commerce.authorize.mock.calls[0]?.[0]).toBe(`source:${(await hashCanonicalJson(event.eventId)).sha256}`);
     expect(store.researchPayments.get("expired-purchase")?.status).toBe("EXPIRED");
+    expect(store.researchPayments.get("stale-purchase")?.status).toBe("SERVICE_DELIVERED");
     expect(model.propose).toHaveBeenCalledExactlyOnceWith(event, paidAssessment, expect.any(Number));
     expect(store.researchPayments.get(payment.requestId)?.status).toBe("SERVICE_CONSUMED");
     expect([...store.proposals.values()][0]?.paidResearchRequestId).toBe(payment.requestId);
@@ -897,7 +934,7 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
         question: questionTemplates(event).GT,
         comparison: "GT" as const,
         initialProbabilityBps: 5000,
-        liquidityMicro: "35000000",
+        liquidityMicro: "1000000",
         preferredMechanism: "AMM" as const,
         mechanismReason: "Binary pm-AMM is supported.",
         confidenceBps: 7600,
@@ -986,6 +1023,7 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
     expect(created.status).toBe("PUBLISHED");
     expect(created.category).toBe("crypto");
     expect(created.marketId).toBe("mkt_watchdog_crypto_01");
+    expect([...store.proposals.values()][0]?.liquidityMicro).toBe("10000000");
     expect([...store.sourceEvents.values()].map((entry) => entry.externalEventId)).toEqual([event.eventId]);
     expect(created.attempts.map((a) => `${a.category}:${a.status}`)).toEqual([
       "sports:NO_ELIGIBLE_EVENT",
