@@ -20,8 +20,6 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { getPublicEnv } from "@/lib/env";
 import { Button } from "@/components/ui/button";
 import { ENABLED_HUBS, getHubById } from "../config/hub-registry";
 import { GRAPHICS_PROFILES, WORLD_CONFIG } from "../config/world-config";
@@ -49,7 +47,6 @@ const INACTIVE_HUD_BUTTON_CLASS =
   "bg-[#08101c]/90 text-slate-200 backdrop-blur-md dark:bg-[#08101c]/90 dark:text-slate-200";
 
 const PRESETS: readonly GraphicsPreset[] = ["low", "medium", "high"];
-const VILLAGE_NETWORK_LABEL = getPublicEnv().appStage === "qa" ? "Devnet · QA" : "Devnet";
 
 function MobileNavigationPad() {
   const setPad = (x: number, z: number) => {
@@ -193,23 +190,11 @@ export function VillageHUD({ runtimeData, containerRef }: VillageHUDProps) {
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-between p-2.5 sm:p-4">
-      {/* Top Bar: Location & Stage Badge (left) + Utility Controls (right) */}
+      {/* Location and utility controls */}
       <div className="flex items-start justify-between gap-2">
         <div className="pointer-events-auto relative flex min-w-0 flex-col gap-1.5">
           <div className="flex flex-nowrap items-center gap-2 rounded-xl border border-slate-700/75 bg-[#08101c]/90 px-2.5 py-1.5 shadow-xl backdrop-blur-md sm:px-3 sm:py-2">
-            <div className="min-w-0 leading-tight">
-              <div className="flex items-center gap-1.5">
-                <span className="truncate text-xs font-semibold text-white">
-                  {currentLocationName}
-                </span>
-                <Badge
-                  variant="outline"
-                  className="border-amber-500/45 bg-amber-500/10 font-mono text-[9px] uppercase text-amber-300"
-                >
-                  {VILLAGE_NETWORK_LABEL}
-                </Badge>
-              </div>
-            </div>
+            <span className="truncate text-xs font-semibold text-white">{currentLocationName}</span>
           </div>
 
           {/* Floating Fast-Travel Districts Drawer */}

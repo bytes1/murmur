@@ -20,6 +20,7 @@ export function WelcomeGuide() {
     <div className="flex flex-wrap gap-3 text-xs text-primary">
       <Link href="/markets/trending">Browse markets</Link><Link href="/portfolio">Connect a wallet</Link>
       <Link href="/oracle">Votes and challenges</Link><Link href="/agents">Agent identities</Link>
+      <Link href="/tour">Guided tour</Link>
     </div>
     <Button variant="outline" size="sm" onClick={() => { try { window.localStorage.setItem(key, "yes"); } catch { /* storage unavailable */ } setOpen(false); }}>Done</Button>
   </aside>;

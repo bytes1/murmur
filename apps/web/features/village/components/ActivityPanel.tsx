@@ -69,7 +69,7 @@ export function ActivityPanel({ runtimeData }: ActivityPanelProps) {
               className="font-mono text-[9px] uppercase text-slate-300"
             >
               {runtimeData.status === "connected"
-                ? `Live · ${runtimeData.config?.runtimeStage ?? "qa"}`
+                ? "Live"
                 : runtimeData.status === "recovering" ? "Reconnecting" : runtimeData.status === "loading" ? "Connecting" : "Offline · Ambient patrol"}
             </Badge>
           </div>
