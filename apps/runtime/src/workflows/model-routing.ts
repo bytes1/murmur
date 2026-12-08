@@ -59,8 +59,19 @@ function languageModel(target: Route, request: typeof fetch) {
       const body = JSON.parse(init.body);
       return request(url, { ...init, body: JSON.stringify({ ...body,
         provider: { require_parameters: true } }) });
+    } : target.provider === "groq" && target.model.startsWith("openai/gpt-oss") ? (url, init) => {
+      if (typeof init?.body !== "string") return request(url, init);
+      const body = JSON.parse(init.body);
+      return request(url, { ...init, body: JSON.stringify({ ...body,
+        reasoning_effort: "low" }) });
     } : request });
   return compatible.chat(target.model);
+}
+
+function isCredentialError(error: unknown) {
+  if (!error || typeof error !== "object" || !("statusCode" in error)) return false;
+  const status = Number(error.statusCode);
+  return status === 401 || status === 403;
 }
 
 function temporary(error: unknown) {
@@ -82,6 +93,14 @@ function providerFailure(error: unknown, timedOut: boolean) {
   return Object.assign(new Error(code), { statusCode });
 }
 
+function hasUsableJsonText(result: { content?: ReadonlyArray<{ type?: string; text?: string }> }): boolean {
+  return Boolean(
+    result.content?.some(
+      (part) => part.type === "text" && typeof part.text === "string" && part.text.trim().length > 0,
+    ),
+  );
+}
+
 export function routedLanguageModel(routes: readonly Route[], request: typeof fetch = fetch) {
   const models = routes.map((route) => ({ route, model: languageModel(route, request) }));
   const first = models[0];
@@ -96,11 +115,18 @@ export function routedLanguageModel(routes: readonly Route[], request: typeof fe
           try {
             const result = await model.doGenerate({ ...params,
               abortSignal: params.abortSignal ? AbortSignal.any([params.abortSignal, timeout]) : timeout });
+            if (
+              params.responseFormat?.type === "json" &&
+              !hasUsableJsonText(result) &&
+              index < models.length - 1
+            ) {
+              continue;
+            }
             return { ...result, providerMetadata: { ...result.providerMetadata,
               murmur: { model: `${route.provider}/${result.response?.modelId ?? route.model}` } } };
           } catch (error) {
             if (params.abortSignal?.aborted) throw params.abortSignal.reason;
-            if ((!timeout.aborted && !temporary(error)) || index === models.length - 1) {
+            if (isCredentialError(error) || index === models.length - 1) {
               throw providerFailure(error, timeout.aborted);
             }
           }

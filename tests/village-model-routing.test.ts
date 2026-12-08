@@ -60,6 +60,31 @@ describe("role-specific AI provider routing", () => {
     await expect(model.doGenerate({ prompt })).rejects.toMatchObject({ statusCode: 401 });
     expect(request).toHaveBeenCalledTimes(1);
   });
+
+  it("falls back to the next provider when a primary endpoint rejects structured JSON parameters (400/404)", async () => {
+    const request = vi.fn<typeof fetch>(async (input) => {
+      const host = new URL(String(input)).host;
+      if (host === "openrouter.ai") {
+        return Response.json(
+          { error: { message: "No endpoints found that can handle the requested parameters." } },
+          { status: 404 },
+        );
+      }
+      expect(host).toBe("api.groq.com");
+      return response();
+    });
+    const routes = parseModelRouting({
+      AI_PROVIDER: "groq",
+      AI_ATLAS_PROVIDER: "openrouter",
+      AI_FALLBACK_PROVIDERS: "openrouter,groq",
+      OPENROUTER_API_KEY: "test-router",
+      GROQ_API_KEY: "test-groq",
+    }).aiRoutes.atlas;
+    const model = routedLanguageModel(routes, request)!;
+    const result = await model.doGenerate({ prompt, responseFormat: output });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(result.providerMetadata?.murmur?.model).toBe("groq/provider/example-free");
+  });
 });
 
 describe("village market journey", () => {
