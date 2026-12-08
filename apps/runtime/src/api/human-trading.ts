@@ -287,17 +287,15 @@ export function createHumanTradingApp(deps: TradingDeps) {
     if ((cooldowns.get(wallet) ?? 0) > current) {
       throw new TradingProblem(`Faucet available again in ${Math.ceil((cooldowns.get(wallet)! - current) / 1000)} seconds.`, 429);
     }
-    cooldowns.set(wallet, current + 60_000);
     const response = await fetch(PREDICT_DEVNET_CONFIG.faucetUrl, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ wallet }), signal: AbortSignal.timeout(12_000), redirect: "error",
     });
     if (response.status === 429) {
       const retryAfter = response.headers.get("Retry-After") ?? "";
-      const seconds = Number(retryAfter) || Math.ceil((Date.parse(retryAfter) - current) / 1000) || 3600;
-      const bounded = Math.max(1, Math.min(86_400, seconds));
-      cooldowns.set(wallet, current + bounded * 1000);
-      throw new TradingProblem(`PREDICT faucet cooldown. Retry in ${bounded} seconds.`, 429);
+      const seconds = Number(retryAfter) || Math.ceil((Date.parse(retryAfter) - current) / 1000) || 0;
+      const waitText = seconds > 0 ? ` Retry in ${Math.min(86_400, seconds)} seconds.` : "";
+      throw new TradingProblem(`PREDICT faucet rate limit reached.${waitText}`, 429);
     }
     if (!response.ok) throw new TradingProblem("PREDICT faucet is temporarily unavailable.", 502);
     const result = z.object({ ok: z.literal(true), signature: signatureText }).safeParse(await response.json());
@@ -382,24 +380,61 @@ export function createHumanTradingApp(deps: TradingDeps) {
   });
 
   app.get("/api/trading/positions/:wallet", async (c) => {
-    const wallet = publicWallet(c.req.param("wallet")).toBase58();
+    const owner = publicWallet(c.req.param("wallet"));
+    const wallet = owner.toBase58();
     const page = Math.max(0, Math.min(1000, Number.parseInt(c.req.query("page") ?? "0", 10) || 0));
     const requestedMarket = marketId.safeParse(c.req.query("marketId"));
     await assertDevnet();
-    const accounts = await rpc.call<{ value: Array<{ account: { data: { parsed: { info: { mint: string; tokenAmount: { amount: string } } } } } }> }>(
-      "getTokenAccountsByOwner", [wallet, { programId: PREDICT_DEVNET_CONFIG.tokenProgramId }, { encoding: "jsonParsed", commitment: "confirmed" }],
-    );
-    const mints = [...new Set(accounts.value.map(({ account }) => account.data.parsed.info)
-      .filter(({ tokenAmount }) => tokenAmount.amount !== "0").map(({ mint }) => mint))];
-    const markets = mints.length ? await db.prisma.market.findMany({
-      where: { ...publicMarketWhere(), ...(requestedMarket.success ? { id: requestedMarket.data } : {}), OR: [{ yesMint: { in: mints } }, { noMint: { in: mints } }] },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: page * 12, take: 13,
-      include: { priceSnapshots: { take: 1, orderBy: { capturedAtUtc: "desc" }, select: { yesPriceBps: true, noPriceBps: true } } },
-    }) : [];
-    const visible = markets.slice(0, 12);
-    const positions = await engine.getPositions(wallet, visible.map((market) => marketReference(engine, market)));
+
+    const marketInclude = { priceSnapshots: { take: 1, orderBy: { capturedAtUtc: "desc" as const }, select: { yesPriceBps: true, noPriceBps: true } } };
+    const findMarkets = (id: string | undefined, take: number) =>
+      db.prisma.market.findMany({
+        where: { ...publicMarketWhere(), ...(id ? { id } : {}) },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take,
+        include: marketInclude,
+      });
+
+    let visible: Awaited<ReturnType<typeof findMarkets>> = [];
+    let hasMore = false;
+
+    if (requestedMarket.success) {
+      // Single-market lookup (TradeTicket): read the exact market directly without scanning all wallet accounts.
+      visible = await findMarkets(requestedMarket.data, 1);
+    } else {
+      // Portfolio lookup: derive exact YES/NO ATAs for published Murmur markets and batch-read via
+      // getMultipleAccountsBase64 instead of getTokenAccountsByOwner (which times out on OrbitFlare devnet).
+      const candidates = await findMarkets(undefined, 200);
+      const heldMarkets: typeof candidates = [];
+      for (let offset = 0; offset < candidates.length; offset += 50) {
+        const chunk = candidates.slice(offset, offset + 50);
+        const ataKeys: string[] = [];
+        for (const market of chunk) {
+          ataKeys.push(
+            derivePredictAta(new PublicKey(market.yesMint), owner, false).toBase58(),
+            derivePredictAta(new PublicKey(market.noMint), owner, false).toBase58(),
+          );
+        }
+        const accounts = await rpc.getMultipleAccountsBase64(ataKeys, "confirmed");
+        for (let i = 0; i < chunk.length; i += 1) {
+          const yesInfo = accounts.value[i * 2];
+          const noInfo = accounts.value[i * 2 + 1];
+          const yesAmount = yesInfo && yesInfo.owner === PREDICT_DEVNET_CONFIG.tokenProgramId
+            ? decodeSplTokenAccountAmount(Buffer.from(yesInfo.data[0], "base64")) : 0n;
+          const noAmount = noInfo && noInfo.owner === PREDICT_DEVNET_CONFIG.tokenProgramId
+            ? decodeSplTokenAccountAmount(Buffer.from(noInfo.data[0], "base64")) : 0n;
+          if (yesAmount > 0n || noAmount > 0n) heldMarkets.push(chunk[i]!);
+        }
+      }
+      hasMore = heldMarkets.length > (page + 1) * 12;
+      visible = heldMarkets.slice(page * 12, page * 12 + 12);
+    }
+
+    const positions = visible.length
+      ? await engine.getPositions(wallet, visible.map((market) => marketReference(engine, market)))
+      : [];
     return c.json({
-      hasMore: markets.length > 12,
+      hasMore,
       positions: positions.map((position, index) => ({
         id: visible[index]!.id,
         title: visible[index]!.title, category: visible[index]!.category,

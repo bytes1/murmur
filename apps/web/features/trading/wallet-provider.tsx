@@ -7,7 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { TradeAction, OutcomeSide } from "@murmur/market-engine";
 import {
   confirmTransactionHttpOnly, decodeBase64ToBytes, encodeBase58, encodeBytesToBase64,
-  HttpSolanaRpcClient, SOLANA_DEVNET_GENESIS_HASH, Transaction,
+  HttpSolanaRpcClient, PREDICT_DEVNET_CONFIG, SOLANA_DEVNET_GENESIS_HASH, Transaction,
 } from "@murmur/solana/client";
 import { getPublicEnv } from "@/lib/env";
 import { ApiError, refreshTradingData, tradingEnv, tradingRequest, useTradingQuery, type WalletFunds } from "./market-data";
@@ -277,6 +277,33 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         if (connectionRef.current?.wallet !== wallet || connectionRef.current.account.address !== address) throw new Error("The connected wallet changed. Start again with the current wallet.");
       };
       assertConnected();
+      if (intent.kind === "faucet") {
+        notify(address, { status: "confirming", message: "Requesting test mUSDC from the PREDICT devnet faucet…" });
+        const response = await fetch(PREDICT_DEVNET_CONFIG.faucetUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ wallet: address }),
+          signal: AbortSignal.timeout(15_000),
+        });
+        const data = await response.json().catch(() => null) as { ok?: boolean; signature?: string; error?: string } | null;
+        if (response.status === 429) {
+          const retryAfter = response.headers.get("Retry-After") ?? "";
+          const seconds = Number(retryAfter) || Math.ceil((Date.parse(retryAfter) - Date.now()) / 1000) || 0;
+          const waitText = seconds >= 120 ? `${Math.ceil(seconds / 60)} min` : seconds > 0 ? `${seconds}s` : "later";
+          throw new Error(data?.error || `PREDICT faucet rate limit reached on your network. Retry in ${waitText}.`);
+        }
+        if (!response.ok) {
+          throw new Error(data?.error || "PREDICT devnet faucet is temporarily unavailable.");
+        }
+        if (data?.ok !== true || typeof data.signature !== "string" || !/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(data.signature)) {
+          throw new Error("The PREDICT faucet did not return a valid transaction signature.");
+        }
+        pending = { signature: data.signature, lastValidBlockHeight: null, statusPathPrefix: "/api/trading" };
+        faucetPendingRef.current.set(address, pending);
+        rememberPending(address, pending, true);
+        await reconcile(address, pending);
+        return;
+      }
       const isOracleAction =
         intent.kind === "submit_challenge" ||
         intent.kind === "claim_bond" ||

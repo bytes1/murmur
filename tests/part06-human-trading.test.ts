@@ -155,4 +155,65 @@ describe("Part 06 external wallet trading", () => {
     expect(await response.json()).toMatchObject({ error: { code: -32601 } });
     expect(upstream).not.toHaveBeenCalled();
   });
+
+  it("reads single-market positions directly without calling getTokenAccountsByOwner", async () => {
+    const wallet = testSigner().address.toBase58();
+    const rpcCalls: string[] = [];
+    const rpc = new HttpSolanaRpcClient({
+      endpoint: "https://rpc.invalid",
+      fetchImpl: async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { method?: string };
+        rpcCalls.push(body.method ?? "");
+        if (body.method === "getGenesisHash") {
+          return Response.json({ jsonrpc: "2.0", result: SOLANA_DEVNET_GENESIS_HASH });
+        }
+        throw new Error(`Unexpected RPC method: ${body.method}`);
+      },
+    });
+    const getPositions = vi.fn().mockResolvedValue([
+      {
+        market: "8DRa7agPzsTcdAiigU3vdw28cFoxQbbbQZYqNtsvBpaN",
+        yesSharesMicro: 5_000_000n,
+        noSharesMicro: 0n,
+        lpSharesQ48: 0n,
+        claimableMicro: 0n,
+      },
+    ]);
+    const db = {
+      prisma: {
+        market: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: "mkt_ucl",
+              title: "Will Villarreal beat Sabah (UCL)?",
+              category: "sports",
+              stage: "qa",
+              tradingEndAtUtc: new Date("2026-12-08T17:40:00.000Z"),
+              onchainStatus: "OPEN",
+              chainAddress: "8DRa7agPzsTcdAiigU3vdw28cFoxQbbbQZYqNtsvBpaN",
+              yesMint: "Hxj3SymJ4FR9jN5r5Vw7C5quuz76wVEcn4LRPxssbEU8",
+              noMint: "8eQWHopw1ssRRb9ic34kb4PwkVQuyHEHXegV6QqjaFa",
+              collateralMint: "3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ",
+              priceSnapshots: [{ yesPriceBps: 5575, noPriceBps: 4425 }],
+            },
+          ]),
+        },
+      },
+    } as unknown as MurmurDatabase;
+    const app = createHumanTradingApp({
+      db,
+      config: { appStage: "qa", allowedOrigin: ORIGIN, qaAllowlist: [], openQaTrading: true } as RuntimeConfig,
+      rpc,
+      engine: { id: "predict-amm", getPositions } as unknown as MarketEngine,
+      bootLocked: () => false,
+    });
+
+    const response = await app.request(`/api/trading/positions/${wallet}?marketId=mkt_ucl`);
+    expect(response.status).toBe(200);
+    const json = await response.json() as { positions: Array<{ id: string; yesSharesMicro: string; noSharesMicro: string }> };
+    expect(json.positions).toHaveLength(1);
+    expect(json.positions[0]).toMatchObject({ id: "mkt_ucl", yesSharesMicro: "5000000", noSharesMicro: "0" });
+    expect(rpcCalls).not.toContain("getTokenAccountsByOwner");
+    expect(getPositions).toHaveBeenCalledTimes(1);
+  });
 });

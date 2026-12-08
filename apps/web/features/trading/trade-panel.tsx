@@ -46,9 +46,11 @@ function TradeTicket({ selection, close, showClose = true }: { selection: TradeS
   const marketUrl = `/api/markets/${encodeURIComponent(selection.id)}`;
   const market = useTradingQuery<{ market: MarketDetail }>(marketUrl);
   const config = useTradingQuery<{ runtimeStage: string }>("/api/config");
-  const position = useTradingQuery<{ positions: PositionSummary[] }>(connection && action === "SELL"
+  const position = useTradingQuery<{ positions: PositionSummary[] }>(connection
     ? `/api/trading/positions/${connection.account.address}?marketId=${encodeURIComponent(selection.id)}` : null);
   const held = position.data?.positions.find(({ id }) => id === selection.id);
+  const yesSharesMicro = position.data ? held?.yesSharesMicro ?? "0" : null;
+  const noSharesMicro = position.data ? held?.noSharesMicro ?? "0" : null;
   const live = market.data?.market.live;
   const end = market.data?.market.tradingEndAtUtc;
   const closed = Boolean(live?.resolvedOutcome || (market.data && market.data.market.onchainStatus !== "OPEN") || (end && clock >= Date.parse(end)));
@@ -116,6 +118,21 @@ function TradeTicket({ selection, close, showClose = true }: { selection: TradeS
           {value} <span className="ml-1 tabular-nums">{percent(value === "YES" ? live?.yesPriceBps : live?.noPriceBps)}</span>
         </button>)}
       </div>
+      {connection && <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-background/50 px-2.5 py-1.5 text-[11px]">
+        <span className="text-muted-foreground">Your shares</span>
+        {position.error ? (
+          <span className="flex items-center gap-1.5 text-trading-warn">
+            Unavailable <Button type="button" variant="ghost" size="xs" onClick={position.retry}>Retry</Button>
+          </span>
+        ) : position.loading && !position.data ? (
+          <span className="text-muted-foreground">Loading…</span>
+        ) : (
+          <span className="flex items-center gap-2.5 font-medium tabular-nums">
+            <span className="text-trading-yes">YES {units(yesSharesMicro ?? "0")}</span>
+            <span className="text-trading-no">NO {units(noSharesMicro ?? "0")}</span>
+          </span>
+        )}
+      </div>}
       <label className="block text-xs font-medium">
         Amount <span className="text-muted-foreground">({inputUnit})</span>
         <input value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="decimal" maxLength={28}
