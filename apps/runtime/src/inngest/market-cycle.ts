@@ -20,6 +20,7 @@ import {
   WorkflowBlocked,
 } from "../workflows/proposals";
 import { discoverFutureEvents } from "../workflows/index";
+import { reviewVillageSuggestion, suggestionSlotKey, villageSuggestionSchema, villageSuggestionsEnabled, VILLAGE_SUGGESTION_JOB } from "../workflows/village-conversation";
 import {
   buildSlotIdempotencyKey,
   computeIntervalSlot,
@@ -55,6 +56,7 @@ const slotProgressSchema = z
     requestedCategory: z.enum(["crypto", "sports", "weather", "politics"]).optional(),
     selectedCategory: z.enum(["crypto", "sports", "weather", "politics"]).optional(),
     sourceEventId: z.string().optional(),
+    suggestionReply: z.string().max(500).optional(),
     research: z
       .object({
         id: z.string(),
@@ -98,14 +100,16 @@ function asInputJson(value: unknown): Prisma.InputJsonValue {
 }
 
 async function recordPhaseActivity(ctx: InngestRuntimeContext, taskId: string, progress: SlotProgress,
-  type: string, agentId: string, fromAgentId?: string) {
+  type: string, agentId: string, fromAgentId?: string, model?: unknown) {
   const eventId = `inngest:${taskId}:${type}`;
   await ctx.db.prisma.$transaction(async (tx) => {
     await tx.activityEvent.upsert({ where: { eventId }, update: {}, create: {
       eventId, type, agentId, stage: progress.stage, marketId: progress.marketId ?? null,
       payloadJson: { workflowId: taskId, sourceEventId: progress.sourceEventId ?? null,
         ...(fromAgentId ? { handoffFromAgentId: fromAgentId, handoffToAgentId: agentId } : {}),
-        proposalId: progress.proposalId ?? null, status: type === "market.proposed" ? "PROPOSED" : "STARTED" },
+        ...(typeof model === "string" && /^[\w./:-]{1,120}$/.test(model) ? { model } : {}),
+        proposalId: progress.proposalId ?? null, status: type === "market.proposed" ? "PROPOSED"
+          : type.endsWith("_completed") ? "COMPLETED" : "STARTED" },
     } });
   });
 }
@@ -153,6 +157,7 @@ async function updateSlotRecord(
             marketId: opts.marketId ?? progress.marketId ?? null,
             status,
             reason: opts.reason ?? null,
+            ...(activityType === "research.completed" && progress.research ? { model: progress.research.model } : {}),
           },
         },
       });
@@ -184,10 +189,14 @@ export async function executeMarketCycle(params: {
 }): Promise<MarketCycleResult> {
   const runWithCtx = params.withContext ?? withInngestContext;
   const now = params.now ?? (() => new Date());
-  const operatorAuthorized = Boolean(params.eventData.operatorAuthorized);
-  const triggerSource = params.eventData.triggerSource ?? "cron";
-  const ctxOpts = { operatorAuthorized, scheduledCron: triggerSource === "cron" } as const;
-  const maxSlotAgeMinutes = params.eventData.maxSlotAgeMinutes ?? DEFAULT_SLOT_EXPIRY_MINUTES;
+  const suggestionId = params.eventData.villageSuggestionId;
+  if (suggestionId !== undefined && !z.string().uuid().safeParse(suggestionId).success) {
+    throw new NonRetriableError("INVALID_VILLAGE_SUGGESTION");
+  }
+  const operatorAuthorized = !suggestionId && Boolean(params.eventData.operatorAuthorized);
+  const triggerSource = suggestionId ? "api" : params.eventData.triggerSource ?? "cron";
+  const ctxOpts = { operatorAuthorized, scheduledCron: triggerSource === "cron", villageSuggestion: Boolean(suggestionId) } as const;
+  const maxSlotAgeMinutes = suggestionId ? 15 : params.eventData.maxSlotAgeMinutes ?? DEFAULT_SLOT_EXPIRY_MINUTES;
 
   // Step 1: Claim or resume the unique 6-hour UTC slot record in Neon.
   const claimed = await params.step.run("claim-slot", async () =>
@@ -197,7 +206,14 @@ export async function executeMarketCycle(params: {
         throw new NonRetriableError("STAGE_MISMATCH");
       }
       const current = now();
-      const slotCategory = params.eventData.category;
+      const submission = suggestionId ? await ctx.db.prisma.agentTask.findUnique({ where: { id: suggestionId } }) : null;
+      const suggestion = submission ? villageSuggestionSchema.safeParse(submission.payloadJson) : null;
+      if (suggestionId && (stage !== "qa" || submission?.jobName !== VILLAGE_SUGGESTION_JOB ||
+          submission.status !== "QUEUED" || !suggestion?.success)) {
+        throw new NonRetriableError("INVALID_VILLAGE_SUGGESTION");
+      }
+      const request = suggestion?.data;
+      const slotCategory = request?.category ?? params.eventData.category;
       const defaultSlot =
         triggerSource === "cron"
           ? computeIntervalSlot(
@@ -205,8 +221,8 @@ export async function executeMarketCycle(params: {
               slotCategory ? MARKET_CATEGORY_SCHEDULES[slotCategory].intervalHours : 6,
             )
           : computeSixHourSlot(current);
-      const slotIso = params.eventData.slotIso ?? defaultSlot;
-      const slotKey = buildSlotIdempotencyKey(stage, slotIso, slotCategory);
+      const slotIso = submission?.createdAt.toISOString() ?? params.eventData.slotIso ?? defaultSlot;
+      const slotKey = suggestionId ? suggestionSlotKey(suggestionId) : buildSlotIdempotencyKey(stage, slotIso, slotCategory);
       const expired = isSlotExpired(slotIso, current, maxSlotAgeMinutes);
 
       const initialProgress: SlotProgress = {
@@ -214,7 +230,7 @@ export async function executeMarketCycle(params: {
         stage,
         triggerSource,
         operatorAuthorized,
-        requestedCategory: params.eventData.category,
+        requestedCategory: slotCategory,
       };
 
       const task = await ctx.db.prisma.agentTask.upsert({
@@ -250,6 +266,7 @@ export async function executeMarketCycle(params: {
           duplicate: task.status !== "EXPIRED_SKIPPED" || Boolean(task.completedAt && task.createdAt.getTime() < current.getTime() - 1000),
           progress,
           canExecuteFinancial: false,
+          request,
         };
       }
 
@@ -270,6 +287,7 @@ export async function executeMarketCycle(params: {
           duplicate: false,
           progress: nextProgress,
           canExecuteFinancial: false,
+          request,
         };
       }
 
@@ -280,7 +298,7 @@ export async function executeMarketCycle(params: {
         incidentRollbackActive: ctx.boot.mode === "mismatch_locked",
         releaseGates: ctx.releaseGates,
       });
-      const canExecuteFinancial =
+      const canExecuteFinancial = suggestionId ? Boolean(ctx.qaVillageSuggestionPublishAllowed && villageSuggestionsEnabled(ctx.env)) :
         stageDecision.canRunAutonomousExecution ||
         (stage === "qa" &&
           ((operatorAuthorized && ctx.qaOperatorExecutionAllowed) ||
@@ -295,6 +313,7 @@ export async function executeMarketCycle(params: {
         duplicate: false,
         progress,
         canExecuteFinancial,
+        request,
       };
     }),
   );
@@ -317,13 +336,21 @@ export async function executeMarketCycle(params: {
 
   let progress: SlotProgress = { ...claimed.progress };
 
+  if (claimed.request && !claimed.canExecuteFinancial && !progress.proposalId) {
+    const reason = "VILLAGE_SUGGESTIONS_DISABLED";
+    await params.step.run("close-disabled-suggestion", () => runWithCtx(ctxOpts, (ctx) =>
+      updateSlotRecord(ctx, claimed.taskId, "FAILED", { ...progress, reason }, { agentId: "atlas", reason, completed: true })));
+    return { taskId: claimed.taskId, slotKey: claimed.slotKey, slotIso: claimed.slotIso, stage: claimed.stage,
+      status: "FAILED", duplicate: false, reason };
+  }
+
   // Step 2: Echo discovers fresh future events and selects at most ONE eligible event
   // honoring either an explicit category override or the 6-hour UTC slot rotation.
   if (!progress.sourceEventId) {
     const discovered = await params.step.run("echo-discover", async () =>
       runWithCtx(ctxOpts, async (ctx) => {
         const requestedCategory: MarketCycleCategory | undefined =
-          params.eventData.category ?? progress.requestedCategory;
+          claimed.request?.category ?? params.eventData.category ?? progress.requestedCategory;
         const categoryOrder = selectCategoryOrderForSlot(claimed.slotIso, requestedCategory, {
           crypto: true,
           sports: ctx.workflowConfig.sportsEnabled,
@@ -340,9 +367,44 @@ export async function executeMarketCycle(params: {
             }
           : ctx.providers;
         const { events, faults } = await discoverFutureEvents(scopedProviders, now());
-        const orderedCandidates = categoryOrder.flatMap((cat) =>
+        let orderedCandidates = categoryOrder.flatMap((cat) =>
           events.filter((candidate) => candidate.category === cat),
         );
+        const findStoredEvent = (event: { providerId: string; eventId: string }) => ctx.db.prisma.sourceEvent.findUnique({
+          where: { providerId_externalEventId: { providerId: event.providerId, externalEventId: event.eventId } },
+        });
+        let suggestionReply: string | undefined;
+        if (claimed.request) {
+          const candidates = await Promise.all(orderedCandidates.slice(0, 8).map(async (candidate) => {
+            const stored = await findStoredEvent(candidate);
+            const parsed = eventSchema.safeParse(stored?.rawPayloadJson ?? candidate);
+            if (!parsed.success) return null;
+            try {
+              validateEvent(parsed.data, ctx.workflowConfig, now());
+              return parsed.data;
+            } catch {
+              return null;
+            }
+          }));
+          const valid = candidates.filter((candidate) => candidate !== null);
+          if (valid.length) await recordPhaseActivity(ctx, claimed.taskId, progress, "agent.suggestion_review_started", "atlas", "echo");
+          const reviewed = await reviewVillageSuggestion(ctx.workflowConfig, claimed.request.message, valid).catch(() => null);
+          if (!reviewed) {
+            const reason = "VILLAGE_SUGGESTION_REVIEW_UNAVAILABLE";
+            const nextProgress = { ...progress, reason };
+            await updateSlotRecord(ctx, claimed.taskId, "FAILED", nextProgress, { agentId: "atlas", reason, completed: true });
+            return { selected: false as const, status: "FAILED", reason, progress: nextProgress };
+          }
+          suggestionReply = reviewed.reply;
+          if (valid.length) await recordPhaseActivity(ctx, claimed.taskId, progress, "agent.suggestion_review_completed", "atlas", "echo", reviewed.model);
+          if (!reviewed.candidate) {
+            const reason = "VILLAGE_SUGGESTION_NO_MATCH";
+            const nextProgress = { ...progress, suggestionReply, reason };
+            await updateSlotRecord(ctx, claimed.taskId, "REJECTED", nextProgress, { agentId: "atlas", reason, completed: true });
+            return { selected: false as const, status: "REJECTED", reason, progress: nextProgress };
+          }
+          orderedCandidates = [reviewed.candidate];
+        }
         const paidResearch = claimed.stage === "qa" && claimed.canExecuteFinancial &&
           ctx.env?.AGENT_RESEARCH_MODE?.trim() === "paid";
         let skippedTerminalPurchase = false;
@@ -358,14 +420,7 @@ export async function executeMarketCycle(params: {
           const id = `source:${(await hashCanonicalJson(event.eventId)).sha256}`;
           const payloadHash = (await hashCanonicalJson(event)).sha256;
 
-          const existingEvent = await ctx.db.prisma.sourceEvent.findUnique({
-            where: {
-              providerId_externalEventId: {
-                providerId: event.providerId,
-                externalEventId: event.eventId,
-              },
-            },
-          });
+          const existingEvent = await findStoredEvent(event);
           if (existingEvent && paidResearch) {
             const payment = await ctx.db.prisma.commerceRequest.findUnique({
               where: { buyerAgentId_serviceId_serviceVersion_sourceEventId: {
@@ -407,6 +462,8 @@ export async function executeMarketCycle(params: {
               },
             }));
 
+          if (claimed.request && stored.rawPayloadSha256 !== payloadHash) continue;
+
           const priorProposal = await ctx.db.prisma.marketProposal.findFirst({
             where: { sourceEventId: stored.id },
             select: { id: true },
@@ -419,6 +476,7 @@ export async function executeMarketCycle(params: {
             sourceEventId: stored.id,
             observationAtUtc: event.observationTimestampUtc,
             tradingEndAtUtc: event.tradingEndAtUtc,
+            suggestionReply,
           };
           await updateSlotRecord(ctx, claimed.taskId, "DISCOVERED", nextProgress, {
             agentId: "echo",
@@ -431,7 +489,7 @@ export async function executeMarketCycle(params: {
         }
 
         const reason = faults[0] ?? (skippedTerminalPurchase ? "PAID_RESEARCH_CANDIDATES_EXHAUSTED" : "NO_ELIGIBLE_EVENT");
-        const nextProgress: SlotProgress = { ...progress, reason };
+        const nextProgress: SlotProgress = { ...progress, suggestionReply, reason };
         await updateSlotRecord(ctx, claimed.taskId, "NO_ELIGIBLE_EVENT", nextProgress, {
           agentId: "echo",
           reason,
@@ -439,6 +497,7 @@ export async function executeMarketCycle(params: {
         });
         return {
           selected: false as const,
+          status: "NO_ELIGIBLE_EVENT",
           reason,
           progress: nextProgress,
         };
@@ -452,7 +511,7 @@ export async function executeMarketCycle(params: {
         slotKey: claimed.slotKey,
         slotIso: claimed.slotIso,
         stage: claimed.stage,
-        status: "NO_ELIGIBLE_EVENT",
+        status: discovered.status,
         duplicate: false,
         reason: discovered.reason,
       };
@@ -685,6 +744,7 @@ export async function executeMarketCycle(params: {
           }
         }
         try {
+          if (claimed.request && !ctx.qaVillageSuggestionPublishAllowed) throw new WorkflowBlocked("VILLAGE_SUGGESTIONS_DISABLED");
           await ctx.finance.authorize(claimed.stage);
           await ctx.finance.reserve(progress.proposalId!, claimed.stage);
           const nextProgress: SlotProgress = { ...progress, reserved: true };

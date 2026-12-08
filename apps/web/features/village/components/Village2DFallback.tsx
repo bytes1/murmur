@@ -49,6 +49,7 @@ export function Village2DFallback({
   const selectedHubId = useVillageStore((s) => s.selectedHubId);
   const setSelectedHubId = useVillageStore((s) => s.setSelectedHubId);
   const selectCitizen = useVillageStore((s) => s.setSelectedCitizenId);
+  const openConversation = useVillageStore((s) => s.setConversationAgentId);
   const setViewMode = useVillageStore((s) => s.setViewMode);
   const webglError = useVillageStore((s) => s.webglError);
   const setWebglError = useVillageStore((s) => s.setWebglError);
@@ -77,6 +78,9 @@ export function Village2DFallback({
                 : "Select a district to explore."}
             </p>
           </div>
+          {!compact && <Button type="button" variant="outline" size="sm" onClick={() => openConversation("atlas")}>
+            Chat with agents
+          </Button>}
           <Button
             type="button"
             size="sm"

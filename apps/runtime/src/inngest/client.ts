@@ -52,6 +52,7 @@ export type MarketCycleEventData = {
   readonly operatorAuthorized?: boolean;
   readonly triggerSource?: "cron" | "operator" | "api";
   readonly maxSlotAgeMinutes?: number;
+  readonly villageSuggestionId?: string;
 };
 
 export type EnsureActiveMarketEventData = {

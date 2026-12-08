@@ -87,6 +87,12 @@ OPENROUTER_API_KEY=
 - Use `AI_<PROVIDER>_MODEL` to override a provider's model. An existing `AI_MODEL` takes precedence for the default `AI_PROVIDER`. OpenRouter defaults to `openrouter/free` and requests schema-capable routing. An explicit model override can select a paid model.
 - The runtime tries up to three distinct configured providers in order on throttling, timeouts, or upstream failures. Omit `AI_FALLBACK_PROVIDERS` to use only the selected provider. Research records identify the model that returned the report. Server-side policy, stage gates, and signers still control execution.
 
+### Village chat and market suggestions
+
+QA visitors sign a Solana Devnet wallet message to chat or suggest an event. Chat uses the existing per-role model routes. The village activity stream carries phases and model names while keeping chat text and suggestions out of public activity.
+
+Set `ENABLE_VILLAGE_MARKET_SUGGESTIONS=true` and `ENABLE_INNGEST_QA_EXECUTION=true` in the QA deployment to allow accepted suggestions to enter the existing Inngest market cycle. Echo offers only supported source-backed events to Atlas. Approvals continue through Sage, Sentinel, Keeper, and Mint under the same identity, source, deadline, and treasury checks as other QA markets. This switch does not enable the category cron publishing schedule. The workflow reuses the existing market-cycle subscription and database schema.
+
 ### Concordium x402 research in Inngest
 
 Start with `AGENT_RESEARCH_MODE=internal` and `ENABLE_AGENT_SERVICE_PAYMENTS=false`. When activating paid research in QA, apply the existing `20261207130000_agent_commerce` migration to the dedicated Neon QA branch and keep `ENABLE_EVENT_DISCOVERY=true`. Publish Sage's versioned HTTPS Agent Card, confirm Sage and Atlas on the official Testnet registry, and configure three distinct Testnet accounts for the Atlas payer, Sage recipient and fee sponsor.

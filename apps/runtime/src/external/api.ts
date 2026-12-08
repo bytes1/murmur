@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { CONCORDIUM_TESTNET_CONFIG, TrustFault, type ConcordiumRegistry } from "@murmur/concordium";
 import { Prisma, readRecentPublicActivityEvents, type MurmurDatabase } from "@murmur/database";
-import { buildConcordiumContractExplorerUrl, parseBooleanSwitch } from "@murmur/core";
+import { ALL_MURMUR_CITIZENS, buildConcordiumContractExplorerUrl, parseBooleanSwitch } from "@murmur/core";
 import { PREDICT_DEVNET_CONFIG } from "@murmur/solana/client";
 import { z } from "zod";
 import { parseWalletPublicKey } from "../agents/challenges";
@@ -10,11 +10,18 @@ import { publicMarketWhere } from "../api/human-trading";
 import type { RuntimeConfig } from "../config";
 import type { WorkflowConfig } from "../workflows/config";
 import { PolicyRejection } from "../workflows/proposals";
+import { answerVillageChat, suggestionSlotKey, villageCategorySchema, villageSuggestionsEnabled, VILLAGE_SUGGESTION_JOB } from "../workflows/village-conversation";
 import { challengeBody, createExternalAuthentication, hash, identifier, signedHeaders, type ExternalOperation } from "./auth";
 import { createExternalIdentity, currentState, registryId, tokenId } from "./identity";
 import { createExternalSubmissions, externalEvidence, externalProposal } from "./submissions";
 
 const profileInput = z.object({ registryTokenId: tokenId, cardUri: z.string().url().max(512) }).strict();
+const villageChatJob = "murmur.village.agent-chat";
+const villageConversationInput = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("chat"), agentId: identifier, message: z.string().trim().min(1).max(500),
+    history: z.array(z.object({ user: z.string().max(500), reply: z.string().max(780) }).strict()).max(3).default([]) }).strict(),
+  z.object({ kind: z.literal("suggestion"), category: villageCategorySchema, message: z.string().trim().min(4).max(500) }).strict(),
+]);
 const proposalSource = z.string().regex(/^(source:[0-9a-f]{64}|[a-zA-Z0-9_-]{1,88})$/);
 const listFields = { limit: z.string().regex(/^(?:[1-9]|[12]\d|30)$/).transform(Number).default("15"),
   cursor: identifier.optional() };
@@ -59,6 +66,7 @@ export function createExternalApi(deps: {
   db: MurmurDatabase; runtime: RuntimeConfig; workflow: WorkflowConfig; env: Record<string, string | undefined>;
   registry: Pick<ConcordiumRegistry, "lookup">; bootLocked: () => boolean;
   readCard?: Parameters<typeof createExternalIdentity>[0]["readCard"];
+  queueVillageSuggestion?: (requestId: string) => Promise<unknown>;
 }) {
   const { db: { prisma }, runtime } = deps;
   const stage = runtime.appStage;
@@ -88,7 +96,8 @@ export function createExternalApi(deps: {
     if (c.req.header("Content-Type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
       return c.json({ error: "EXTERNAL_JSON_REQUIRED" }, 415);
     }
-    return bodyLimit({ maxSize: 8192, onError: (ctx) => ctx.json({ error: "EXTERNAL_BODY_TOO_LARGE" }, 413) })(c, next);
+    const maxSize = c.req.path === "/api/v1/village/conversations" ? 16_384 : 8_192;
+    return bodyLimit({ maxSize, onError: (ctx) => ctx.json({ error: "EXTERNAL_BODY_TOO_LARGE" }, 413) })(c, next);
   });
 
   const manifest = () => ({
@@ -214,6 +223,82 @@ export function createExternalApi(deps: {
     const { body, proof } = await signed(c, "external.evidence.v1", externalEvidence);
     const record = await intake.evidence(await requireSubmissionAgent(proof.wallet), proof, marketId, body);
     return c.json({ id: record.id, status: record.status, stage, marketId, oracleVote: false }, 202);
+  });
+
+  const suggestionsAllowed = () => stage === "qa" && !deps.bootLocked() && Boolean(deps.queueVillageSuggestion) &&
+    deps.workflow.enabled && deps.workflow.aiRoutes.atlas.length > 0 && deps.workflow.aiRoutes.sage.length > 0 &&
+    villageSuggestionsEnabled(deps.env) &&
+    parseBooleanSwitch(deps.env.ENABLE_INNGEST_QA_EXECUTION, false);
+  app.get("/api/v1/village/conversations", (c) => c.json({
+    chatEnabled: stage === "qa" && !deps.bootLocked() && Object.values(deps.workflow.aiRoutes).some((routes) => routes.length > 0),
+    suggestionsEnabled: suggestionsAllowed(),
+  }, 200, { "Cache-Control": "no-store" }));
+  app.get("/api/v1/village/conversations/:id", async (c) => {
+    if (stage !== "qa") return c.notFound();
+    const id = z.string().uuid().parse(c.req.param("id"));
+    const request = await prisma.agentTask.findUnique({ where: { id }, select: { jobName: true, createdAt: true } });
+    if (request?.jobName !== VILLAGE_SUGGESTION_JOB) return c.notFound();
+    const run = await prisma.agentTask.findUnique({ where: { idempotencyKey: suggestionSlotKey(id) },
+      select: { status: true, completedAt: true, lastError: true, resultJson: true } });
+    const result = z.object({ suggestionReply: z.string().max(500).optional(), marketId: identifier.optional() }).safeParse(run?.resultJson);
+    return c.json({
+      status: run?.status ?? (Date.now() - request.createdAt.getTime() > 15 * 60_000 ? "EXPIRED_SKIPPED" : "QUEUED"),
+      complete: Boolean(run?.completedAt) || !run && Date.now() - request.createdAt.getTime() > 15 * 60_000,
+      reply: result.data?.suggestionReply ?? null, reason: run?.lastError ?? null,
+      marketId: run?.status === "PUBLISHED" ? result.data?.marketId ?? null : null,
+    }, 200, { "Cache-Control": "no-store" });
+  });
+  app.post("/api/v1/village/conversations", async (c) => {
+    const { body, proof } = await signed(c, "village.conversation.v1", villageConversationInput);
+    const suggestion = body.kind === "suggestion";
+    if (suggestion && !suggestionsAllowed()) throw new TrustFault("VILLAGE_SUGGESTIONS_DISABLED");
+    const agentId = body.kind === "chat" ? body.agentId : "atlas";
+    if (!ALL_MURMUR_CITIZENS.some((agent) => agent.id === agentId)) return c.notFound();
+    const jobName = suggestion ? VILLAGE_SUGGESTION_JOB : villageChatJob;
+    const walletPrefix = `${jobName}:${proof.wallet}:`;
+    const key = walletPrefix + proof.requestId;
+    await prisma.$transaction(async (tx) => {
+      const [lock] = await tx.$queryRaw<{ locked: boolean }[]>`
+        SELECT pg_try_advisory_xact_lock(hashtextextended(${jobName}, 0)) AS locked
+      `;
+      if (!lock?.locked) throw new TrustFault("VILLAGE_CONVERSATION_RATE_LIMIT");
+      const existing = await tx.agentTask.findUnique({ where: { id: proof.requestId }, select: { idempotencyKey: true, payloadJson: true } });
+      if (existing) {
+        const payload = z.object({ stage: z.literal("qa"), category: villageCategorySchema, message: z.string() }).safeParse(existing.payloadJson);
+        if (body.kind === "suggestion" && existing.idempotencyKey === key && payload.success &&
+            payload.data.category === body.category && payload.data.message === body.message) return;
+        throw new TrustFault("VILLAGE_REQUEST_CONFLICT");
+      }
+      const hour = new Date(Date.now() - 60 * 60_000);
+      const [all, perWallet] = await Promise.all([
+        tx.agentTask.count({ where: { jobName, createdAt: { gt: hour } } }),
+        tx.agentTask.count({ where: { jobName, idempotencyKey: { startsWith: walletPrefix }, createdAt: { gt: hour } } }),
+      ]);
+      if (all >= (suggestion ? 6 : 60) || perWallet >= (suggestion ? 2 : 12)) throw new TrustFault("VILLAGE_CONVERSATION_RATE_LIMIT");
+      await tx.agentTask.create({ data: { id: proof.requestId, agentId, jobName, idempotencyKey: key,
+        status: suggestion ? "QUEUED" : "RUNNING", payloadJson: body.kind === "suggestion"
+          ? { stage: "qa", category: body.category, message: body.message } : { stage: "qa" } } });
+    });
+    if (body.kind === "suggestion") {
+      await deps.queueVillageSuggestion!(proof.requestId);
+      return c.json({ id: proof.requestId, status: "QUEUED" }, 202);
+    }
+    const activity = (phase: string, status: string, model?: unknown) => prisma.activityEvent.upsert({
+      where: { eventId: `village:chat:${proof.requestId}:${phase}` }, update: {},
+      create: { eventId: `village:chat:${proof.requestId}:${phase}`, type: `agent.chat_${phase}`, agentId, stage,
+        payloadJson: { status, ...(typeof model === "string" && /^[\w./:-]{1,120}$/.test(model) ? { model } : {}) } },
+    });
+    try {
+      await activity("started", "STARTED");
+      const answer = await answerVillageChat(deps.workflow, agentId, body.message, body.history ?? []);
+      await activity("completed", "COMPLETED", answer.model);
+      await prisma.agentTask.update({ where: { id: proof.requestId }, data: { status: "COMPLETED", completedAt: new Date() } });
+      return c.json(answer);
+    } catch {
+      await activity("failed", "FAILED").catch(() => null);
+      await prisma.agentTask.update({ where: { id: proof.requestId }, data: { status: "FAILED", completedAt: new Date() } }).catch(() => null);
+      return c.json({ error: "VILLAGE_CHAT_UNAVAILABLE" }, 503);
+    }
   });
   return app;
 }

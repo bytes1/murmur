@@ -24,6 +24,7 @@ import {
 } from "../apps/runtime/src/inngest";
 import { WorkflowBlocked } from "../apps/runtime/src/workflows/proposals";
 import { purchaseWorkflowResearch } from "../apps/runtime/src/inngest/paid-research";
+import * as villageConversation from "../apps/runtime/src/workflows/village-conversation";
 
 it("holds the Inngest market until a single Concordium purchase delivers the verified report", async () => {
   const { marketStep, sleeps } = makeStepTools();
@@ -257,6 +258,74 @@ function makeStepTools(opts: {
 
   return { marketStep, oracleStep, ranSteps, sentEvents, sleeps, waitedEvents };
 }
+
+it("only launches the verified candidate selected by the model for an enabled wallet suggestion", async () => {
+  const nowDate = new Date("2026-12-07T18:05:00.000Z");
+  const { event } = await makeValidCandidateEvent(nowDate.getTime());
+  const review = vi.spyOn(villageConversation, "reviewVillageSuggestion");
+  const id = "6682a7bb-0845-4b9b-b650-213bd8fe0881";
+
+  async function run(enabled: boolean, accepted: boolean) {
+    const store = createFakeStore();
+    const recorded = { ...event, reference: { ...event.reference, value: "46300" } };
+    store.sourceEvents.set("recorded-source", { id: "recorded-source", providerId: event.providerId,
+      externalEventId: event.eventId, rawPayloadJson: recorded, rawPayloadSha256: (await hashCanonicalJson(recorded)).sha256,
+      observationAtUtc: new Date(recorded.observationTimestampUtc), tradingEndAtUtc: new Date(recorded.tradingEndAtUtc) });
+    store.tasks.set(id, { id, jobName: villageConversation.VILLAGE_SUGGESTION_JOB, status: "QUEUED", createdAt: nowDate,
+      payloadJson: { stage: "qa", category: "crypto", message: "A BTC price market" } });
+    review.mockClear().mockImplementation(async (_config, _message, candidates) => ({
+      candidate: accepted ? candidates[0] ?? null : null, reply: "Review complete.", model: "fixture/atlas",
+    }));
+    const finance = {
+      authorize: vi.fn(async () => undefined), reserve: vi.fn(async () => undefined),
+      create: vi.fn(async () => "village-market"), fund: vi.fn(async () => undefined),
+      publish: vi.fn(async () => undefined), reconcile: vi.fn(async () => "clear" as const),
+      releaseUnspent: vi.fn(async () => undefined),
+    };
+    const withContext: typeof import("../apps/runtime/src/inngest").withInngestContext = async (opts, fn) => {
+      expect(opts.operatorAuthorized).toBe(false);
+      expect(opts.scheduledCron).toBe(false);
+      return fn({
+        env: { ENABLE_VILLAGE_MARKET_SUGGESTIONS: "true" },
+        repoRoot: ".", runtime: { appStage: "qa", autonomousExecutionEnabled: false } as never,
+        workflowConfig: parseWorkflowConfig({ ENABLE_EVENT_DISCOVERY: "true" }), oracleConfig: {} as never, tradingConfig: {} as never,
+        db: store.db, rpc: {} as never, boot: { mode: "verified_ready" } as never, keeper: {} as never, finance,
+        model: { id: "fixture/atlas", research: vi.fn(), propose: vi.fn(async () => ({
+          question: questionTemplates(recorded).GT, comparison: "GT" as const, initialProbabilityBps: 5100, liquidityMicro: "50000000",
+          preferredMechanism: "AMM" as const, mechanismReason: "Use the funded AMM.", confidenceBps: 7800,
+        })) },
+        providers: { pyth: null, exchange: { id: "coinbase-exchange", discoverEvents: async () => [event] }, weather: null } as never,
+        oracleService: {} as never, qaOperatorExecutionAllowed: true, qaVillageSuggestionPublishAllowed: enabled,
+        releaseGates: {} as never,
+      });
+    };
+    const result = await executeMarketCycle({
+      eventData: { stage: "qa", villageSuggestionId: id, operatorAuthorized: true, category: "sports" },
+      step: makeStepTools().marketStep, withContext, now: () => nowDate,
+    });
+    return { result, finance, store };
+  }
+
+  try {
+    const disabled = await run(false, true);
+    expect(disabled.result).toMatchObject({ status: "FAILED", reason: "VILLAGE_SUGGESTIONS_DISABLED" });
+    expect(review).not.toHaveBeenCalled();
+    expect(disabled.finance.create).not.toHaveBeenCalled();
+    const rejected = await run(true, false);
+    expect(rejected.result).toMatchObject({ status: "REJECTED", reason: "VILLAGE_SUGGESTION_NO_MATCH" });
+    expect(rejected.finance.create).not.toHaveBeenCalled();
+    const approved = await run(true, true);
+    expect(approved.result).toMatchObject({ status: "PUBLISHED", marketId: "village-market", sourceEventId: "recorded-source" });
+    expect(review.mock.calls[0]?.[2][0]?.reference.value).toBe("46300");
+    expect(approved.finance.authorize).toHaveBeenCalledExactlyOnceWith("qa");
+    expect(approved.finance.create).toHaveBeenCalledTimes(1);
+    expect([...approved.store.activities.values()]).toContainEqual(expect.objectContaining({
+      type: "agent.suggestion_review_completed", payloadJson: expect.objectContaining({ model: "fixture/atlas" }),
+    }));
+  } finally {
+    review.mockRestore();
+  }
+});
 
 describe("Inngest durable workflows on Vercel + Neon", () => {
   it("registers all nine Inngest functions and computes exact per-category UTC slots & expiry", () => {

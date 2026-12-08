@@ -8,6 +8,7 @@ import { badgeUri, parseAnchoredExternalCard, registryId } from "../apps/runtime
 import { matchesObservationSource } from "../apps/runtime/src/external/submissions";
 import { createVerificationChallengeService } from "../apps/runtime/src/agents/challenges";
 import { parseWorkflowConfig } from "../apps/runtime/src/workflows/config";
+import * as villageConversation from "../apps/runtime/src/workflows/village-conversation";
 import { createMurmurClient, createSigner } from "../examples/external-agent/client.mjs";
 
 const origin = "https://agent-runtime.murmur.dev";
@@ -51,12 +52,14 @@ const rules = JSON.stringify({ sourceUrl: candle(past - 300_000), units: "USD", 
 const evidence = { type: "OBSERVATION", rulesHash: hash(rules), observedAtUtc: iso(past), sourceUrl: candle(past),
   value: "49100", unit: "USD", rawDocumentSha256: key };
 
-async function fixture(options: { enabled?: boolean; approved?: boolean; stage?: "qa" | "public" } = {}) {
+async function fixture(options: { enabled?: boolean; approved?: boolean; stage?: "qa" | "public"; village?: boolean } = {}) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(fixed);
   const nonces = new Map();
   const profiles = new Map();
   const submissions = new Map();
+  const tasks = new Map();
+  const queueVillageSuggestion = vi.fn(async () => undefined);
   const activity: unknown[] = [];
   let isRevoked = false;
   const sourceHash = (await hashCanonicalJson(source)).sha256;
@@ -92,25 +95,37 @@ async function fixture(options: { enabled?: boolean; approved?: boolean; stage?:
         return row;
       },
     },
-    agentTask: { findUnique: async () => ({ jobName: "murmur.market.pipeline", payloadJson: { stage: "qa", sourceEventId: eventId } }) },
+    agentTask: {
+      findUnique: async ({ where }: any) => where.id ? tasks.get(where.id) ?? null
+        : where.idempotencyKey?.startsWith("inngest:qa:") ? null : { jobName: "murmur.market.pipeline", payloadJson: { stage: "qa", sourceEventId: eventId } },
+      count: async () => tasks.size,
+      create: async ({ data }: any) => { tasks.set(data.id, { ...data, createdAt: new Date() }); },
+      update: async ({ where, data }: any) => Object.assign(tasks.get(where.id), data),
+    },
     sourceEvent: { findUnique: async () => ({ rawPayloadJson: source, rawPayloadSha256: sourceHash }) },
     marketProposal: { findFirst: async () => null },
     market: { findFirst: async () => ({ rulesHash: hash(rules), observationAtUtc: new Date(past), proposal: { canonicalRulesText: rules } }),
       findMany: async () => [] },
-    activityEvent: { create: async ({ data }: any) => { activity.push(data); } },
+    activityEvent: { create: async ({ data }: any) => { activity.push(data); },
+      upsert: async ({ create }: any) => { activity.push(create); } },
   };
   const registry = { lookup: vi.fn(async () => ({ registered: { ...anchor, status: isRevoked ? "Revoked" : "Active" },
     linked: anchor, bindingOwner: owner, blockHash: key, blockHeight: 1 })) };
   const make = (apiOrigin = origin) => createExternalApi({
     db: { prisma } as any, runtime: { appOrigin: apiOrigin, appStage: options.stage ?? "qa" } as any,
-    workflow: parseWorkflowConfig({}), registry: registry as any, readCard: async () => rawCard, bootLocked: () => false,
+    workflow: parseWorkflowConfig(options.village ? { ENABLE_EVENT_DISCOVERY: "true", GOOGLE_GENERATIVE_AI_API_KEY: "fixture" } : {}),
+    registry: registry as any, readCard: async () => rawCard, bootLocked: () => false,
+    queueVillageSuggestion,
     env: { ENABLE_EXTERNAL_AGENT_SUBMISSIONS: options.enabled === false ? "false" : "true",
-      EXTERNAL_AGENT_APPROVED_WALLETS: options.approved === false ? "" : wallet.wallet },
+      EXTERNAL_AGENT_APPROVED_WALLETS: options.approved === false ? "" : wallet.wallet,
+      ENABLE_INNGEST_QA_EXECUTION: options.village ? "true" : "false",
+      ENABLE_VILLAGE_MARKET_SUGGESTIONS: options.village ? "true" : "false" },
   });
   const app = make();
   const client = createMurmurClient(origin, (url: URL, init: RequestInit) => app.fetch(new Request(url, init)));
   const signed = (operation: string, path: string, body: object, requestId?: string) => client.signed(wallet, operation, path, body, requestId);
-  return { app, client, signed, prisma, nonces, profiles, submissions, activity, registry, make, revoke: () => { isRevoked = true; } };
+  return { app, client, signed, prisma, nonces, profiles, submissions, activity, registry, make, queueVillageSuggestion, tasks,
+    revoke: () => { isRevoked = true; } };
 }
 
 function proofHeaders(record: { nonce: string; canonicalMessage: string }, requestId: string) {
@@ -120,6 +135,28 @@ function proofHeaders(record: { nonce: string; canonicalMessage: string }, reque
 afterEach(() => vi.useRealTimers());
 
 describe("external agent access", () => {
+  it("authenticates village chat and queues a signed market idea without granting execution privileges", async () => {
+    const endpoint = "/api/v1/village/conversations";
+    const { app, client, signed, activity, tasks, queueVillageSuggestion } = await fixture({ village: true });
+    const answer = vi.spyOn(villageConversation, "answerVillageChat").mockResolvedValue({ reply: "I check evidence.", model: "fixture/sage" });
+    try {
+      expect(await client.get(endpoint)).toMatchObject({ chatEnabled: true, suggestionsEnabled: true });
+      expect((await app.request(origin + endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).status).toBe(401);
+      const chat = { kind: "chat", agentId: "sage", message: "Private visitor question" };
+      expect(await signed("village.conversation.v1", endpoint, chat)).toMatchObject({ reply: "I check evidence.", model: "fixture/sage" });
+      expect(activity).toEqual([expect.objectContaining({ type: "agent.chat_started" }),
+        expect.objectContaining({ type: "agent.chat_completed", payloadJson: { status: "COMPLETED", model: "fixture/sage" } })]);
+      expect(JSON.stringify(activity)).not.toContain(chat.message);
+      const id = randomUUID();
+      const idea = { kind: "suggestion", category: "weather", message: "A JFK temperature market" };
+      expect(await signed("village.conversation.v1", endpoint, idea, id)).toMatchObject({ id, status: "QUEUED" });
+      expect(await signed("village.conversation.v1", endpoint, idea, id)).toMatchObject({ id, status: "QUEUED" });
+      expect(tasks.get(id)).toMatchObject({ status: "QUEUED", payloadJson: { stage: "qa", category: "weather" } });
+      expect(queueVillageSuggestion.mock.calls).toEqual([[id], [id]]);
+      expect(await client.get(`${endpoint}/${id}`)).toMatchObject({ status: "QUEUED", complete: false, marketId: null });
+      await expect(signed("village.conversation.v1", endpoint, { ...idea, operatorAuthorized: true })).rejects.toThrow("400");
+    } finally { answer.mockRestore(); }
+  });
   it("serves stage-scoped discovery with managed execution and external payment unavailable", async () => {
     const { client } = await fixture();
     const discovery = await client.get("/.well-known/murmur-agent.json");

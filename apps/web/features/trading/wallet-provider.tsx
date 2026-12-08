@@ -40,6 +40,7 @@ type WalletContextValue = {
   connect: (wallet: StandardWallet) => Promise<void>; disconnect: () => Promise<void>;
   selectAccount: (address: string) => void; busy: boolean; transaction: WalletTransaction | null;
   execute: (intent: Intent) => Promise<void>; recheck: () => Promise<void>;
+  sendVillageMessage: <T>(body: unknown, requestId: string) => Promise<T>;
 };
 const WalletContext = createContext<WalletContextValue | null>(null);
 let cachedRpc: { endpoint: string; client: HttpSolanaRpcClient } | null = null;
@@ -325,9 +326,50 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     } finally { busyRef.current = false; setBusy(false); }
   }
 
+  async function sendVillageMessage<T>(body: unknown, requestId: string): Promise<T> {
+    const active = connectionRef.current;
+    const signing = active && messageFeature(active.wallet);
+    if (!active || !signing || !active.account.chains.includes(devnet) || !active.account.features.includes("solana:signMessage")) {
+      throw new Error("Connect a Solana devnet wallet that can sign messages.");
+    }
+    if (busyRef.current) throw new Error("Finish the current wallet request first.");
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const path = "/api/v1/village/conversations";
+      const operation = "village.conversation.v1";
+      const raw = JSON.stringify(body);
+      const wallet = active.account.address;
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw)));
+      const bodySha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+      const challenge = await tradingRequest<{ nonce: string; canonicalMessage: string }>("/api/v1/auth/challenge",
+        { wallet, operation, path, requestId, bodySha256 });
+      const fields: unknown = JSON.parse(challenge.canonicalMessage);
+      if (!Array.isArray(fields) || fields.length !== 14 || fields[0] !== "murmur:external-request:v1" ||
+          fields[3] !== devnet || fields[5] !== wallet || fields[6] !== operation || fields[7] !== "POST" ||
+          fields[8] !== path || fields[9] !== requestId || fields[10] !== bodySha256 || fields[11] !== challenge.nonce) {
+        throw new Error("The wallet prompt did not match this message.");
+      }
+      if (connectionRef.current !== active) throw new Error("The connected wallet changed.");
+      const [signed] = await signing.signMessage({ account: active.account, message: new TextEncoder().encode(challenge.canonicalMessage) });
+      if (!signed || connectionRef.current !== active) throw new Error("The wallet signature could not be used.");
+      const response = await fetch(tradingEnv.runtimeUrl.replace(/\/+$/, "") + path, {
+        method: "POST", body: raw, cache: "no-store", signal: AbortSignal.timeout(35_000),
+        headers: { "Content-Type": "application/json", "Murmur-Wallet": wallet, "Murmur-Nonce": challenge.nonce,
+          "Murmur-Signature": encodeBytesToBase64(signed.signature), "Murmur-Request-Id": requestId },
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new ApiError(data?.error ?? "Village conversation unavailable.", response.status);
+      return data as T;
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
   const value: WalletContextValue = {
     wallets, walletsReady, connection, connecting, error, busy, discoverWallets: () => setWalletPickerOpened(true),
-    connect: connectTo, disconnect, selectAccount, execute, recheck,
+    connect: connectTo, disconnect, selectAccount, execute, recheck, sendVillageMessage,
     transaction: transaction?.wallet === connection?.account.address ? transaction : null,
   };
   return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>;

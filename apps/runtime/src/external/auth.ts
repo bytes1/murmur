@@ -13,11 +13,12 @@ const operations = {
   "external.profile.v1": /^\/api\/v1\/agents\/verify$/,
   "external.proposal.v1": /^\/api\/v1\/proposals$/,
   "external.evidence.v1": /^\/api\/v1\/markets\/[A-Za-z0-9_-]{1,88}\/evidence$/,
+  "village.conversation.v1": /^\/api\/v1\/village\/conversations$/,
 } as const;
 export type ExternalOperation = keyof typeof operations;
 export const challengeBody = z.object({
   wallet: z.string().min(32).max(44),
-  operation: z.enum(["external.proof.v1", "external.profile.v1", "external.proposal.v1", "external.evidence.v1"]),
+  operation: z.enum(["external.proof.v1", "external.profile.v1", "external.proposal.v1", "external.evidence.v1", "village.conversation.v1"]),
   path: z.string().max(128),
   requestId: z.string().uuid(),
   bodySha256: digest,

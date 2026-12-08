@@ -4,6 +4,11 @@ import type { VillageMarketFollow } from "../types/village";
 
 const phases: Record<string, readonly [label: string, hub: string]> = {
   "event.discovered": ["Event discovered", "news-guild"],
+  "agent.chat_started": ["Answering a visitor", ""],
+  "agent.chat_completed": ["Reply sent", ""],
+  "agent.chat_failed": ["Reply unavailable", ""],
+  "agent.suggestion_review_started": ["Reviewing a market suggestion", "town-hall"],
+  "agent.suggestion_review_completed": ["Suggestion reviewed", "town-hall"],
   "research.started": ["Checking sources", "news-guild"],
   "research.completed": ["Research complete", "news-guild"],
   "proposal.drafting_started": ["Drafting proposal", "town-hall"],
@@ -39,7 +44,7 @@ export function villageMoment(activity: Activity): VillageMoment | null {
   const handoff = from && activity.handoff?.to === actor.id ? { from: from.id, to: actor.id, fromName: from.name } : undefined;
   const label = activity.type === "research.completed" && activity.detail === "RESEARCH_UNSUITABLE"
     ? "Event unsuitable" : phase?.[0] ?? (activity.detail === "FINANCIAL_EXECUTION_DISABLED" ? "Proposal ready" : "Run stopped");
-  return { activity, speaker: actor.name, label, hubId: phase?.[1] ?? actor.homeHubId, handoff };
+  return { activity, speaker: actor.name, label, hubId: phase?.[1] || actor.homeHubId, handoff };
 }
 
 export function momentTarget(moment: VillageMoment): VillageMarketFollow | null {

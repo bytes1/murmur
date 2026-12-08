@@ -6,6 +6,7 @@ import {
   Cpu,
   Footprints,
   KeyRound,
+  MessageCircle,
   ShieldCheck,
   X,
 } from "lucide-react";
@@ -37,6 +38,7 @@ export function CitizenProfilePanel({ runtimeData }: CitizenProfilePanelProps) {
   const selectedCitizenId = useVillageStore((s) => s.selectedCitizenId);
   const citizenSnapshots = useVillageStore((s) => s.citizenSnapshots);
   const setSelectedCitizenId = useVillageStore((s) => s.setSelectedCitizenId);
+  const openConversation = useVillageStore((s) => s.setConversationAgentId);
   const walkToPoint = useVillageStore((s) => s.walkToPoint);
   const followedCitizenId = useVillageStore((s) => s.followedCitizenId);
   const follow = useVillageStore((s) => s.setFollowedCitizenId);
@@ -203,6 +205,7 @@ export function CitizenProfilePanel({ runtimeData }: CitizenProfilePanelProps) {
           <p className="mt-1">{latestActivity ? `Last recorded activity · ${latestActivity.summary} · ${latestActivity.status}`
             : history.loading ? "Reading recorded activity…" : history.error ? "Activity is unavailable." : "No recent work recorded."}</p>
           {latestActivity?.detail && <p>{latestActivity.detail}</p>}
+          {latestActivity?.model && <p className="mt-1 font-mono text-[10px] text-slate-400">{latestActivity.model}</p>}
           {latestActivity && <ActivityLinks item={latestActivity} />}
         </details>
         <details className="rounded border border-slate-700 p-2">
@@ -212,6 +215,10 @@ export function CitizenProfilePanel({ runtimeData }: CitizenProfilePanelProps) {
         </details>
       </div>
       <div className="mt-3.5 flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm" onClick={() => openConversation(citizen.id)}>
+          <MessageCircle className="h-3.5 w-3.5" />
+          Chat with {citizen.name}
+        </Button>
         {viewMode === "3d" && <Button
           type="button"
           variant="outline"

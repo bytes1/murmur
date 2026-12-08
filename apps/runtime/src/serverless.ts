@@ -16,6 +16,7 @@ import { loadLocalEnvFallback, parseRuntimeConfig } from "./config";
 import { createExternalApi } from "./external/api";
 import {
   MARKET_CATEGORY_EVENTS,
+  marketCycleRequestedEvent,
   murmurInngest,
   oracleAppealReviewedEvent,
   oracleMarketScheduledEvent,
@@ -176,6 +177,10 @@ async function buildServerlessRuntimeApp(): Promise<Hono> {
         registry: keeper.registry,
         env,
         bootLocked: () => boot.mode === "mismatch_locked",
+        queueVillageSuggestion: (id) => murmurInngest.send({
+          ...marketCycleRequestedEvent.create({ stage: "qa", villageSuggestionId: id }),
+          id: `village-market-suggestion-${id}`,
+        }),
       });
     } catch {
       return createExternalApi({

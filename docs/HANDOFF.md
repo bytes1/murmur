@@ -567,3 +567,8 @@ Part 15 can expose Murmur's verified paid service to independently deployed exte
   - `pnpm.cmd --filter @murmur/runtime build`, clean `apps/web/.next` + `pnpm.cmd --filter @murmur/web build` (`19` routes, `0` Turbopack warnings)
   - `pnpm.cmd check:bundle` (`36` client chunks, `0` server/Inngest leaks), `pnpm.cmd check:secrets`, `node scripts/check-release-secrets.mjs`, `pnpm.cmd check:lf`.
 - **Local Inngest dev command:** `pnpm.cmd --filter @murmur/web dev` + `npx inngest-cli@latest dev -u http://localhost:3000/api/inngest` (with `INNGEST_DEV=1`).
+
+## Village conversations
+
+- `/api/v1/village/conversations` uses the existing body-bound, single-use wallet proof and rate limits by wallet and by operation across runtime instances. Chat text is kept out of the task ledger and public outbox. Suggestion text is retained on its QA intake task for durable review.
+- Suggestions use the existing Inngest market cycle with a stored QA request and a dedicated slot key. Enable `ENABLE_VILLAGE_MARKET_SUGGESTIONS` alongside `ENABLE_INNGEST_QA_EXECUTION` for this entry point. Cron publication keeps its separate setting. No schema migration is required.

@@ -14,6 +14,7 @@ export function routeActivity(event: Activity, now: number): VillageCitizenEvent
   const route = actor ? agentRoutes[actor] : undefined;
   const age = now - Date.parse(event.createdAt);
   if (!actor || !route || age > 45_000 || age < -10_000 || !/^(event\.|agent\.|research\.|proposal\.|market\.|oracle\.|trade\.|treasury\.|workflow\.|trust\.|vigil\.|commerce\.|AGENT_|REVOCATION_)/.test(event.type)) return null;
+  if (event.type.startsWith("agent.chat_")) return null;
   if (event.type === "commerce.payment_finalized" && event.status !== "confirmed") return null;
   const [hub, kind] = event.commerce && event.type !== "commerce.report_consumed" ? ["news-guild", "research"] as const : route;
   const priority = event.status === "confirmed" || event.status === "failed" || event.status === "blocked" ? 3 : event.status === "completed" ? 2 : 1;

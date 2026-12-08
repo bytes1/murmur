@@ -13,6 +13,7 @@ import {
   HelpCircle,
   MapPin,
   Maximize2,
+  MessageCircle,
   Minimize2,
   Navigation,
   Settings2,
@@ -131,6 +132,7 @@ export function VillageHUD({ runtimeData, containerRef }: VillageHUDProps) {
   const followMarket = useVillageStore((s) => s.setFollowedMarket);
   const setActivityPanelOpen = useVillageStore((s) => s.setActivityPanelOpen);
   const setDistrictDrawerOpen = useVillageStore((s) => s.setDistrictDrawerOpen);
+  const openConversation = useVillageStore((s) => s.setConversationAgentId);
   const fastTravelToHub = useVillageStore((s) => s.fastTravelToHub);
   const toggleCameraOverview = useVillageStore((s) => s.toggleCameraOverview);
 
@@ -257,6 +259,11 @@ export function VillageHUD({ runtimeData, containerRef }: VillageHUDProps) {
 
         {/* Top-Right HUD Controls */}
         <div className="pointer-events-auto flex shrink-0 flex-wrap items-center justify-end gap-1 sm:gap-1.5">
+          <Button type="button" variant="outline" size="sm" className={INACTIVE_HUD_BUTTON_CLASS}
+            aria-label="Chat with agents or suggest a market" onClick={() => openConversation("atlas")}>
+            <MessageCircle className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Chat</span>
+          </Button>
           {followedCitizenId && <Button variant="outline" size="xs" onClick={() => { stopFollowing(null); followMarket(null); }}>Stop following</Button>}
           <Button variant="outline" size="sm" className={INACTIVE_HUD_BUTTON_CLASS} aria-expanded={marketBoardOpen && !workflowPanelOpen}
             onClick={() => { setMarketBoardOpen(!marketBoardOpen || workflowPanelOpen); setWorkflowPanelOpen(false); }}>Markets</Button>

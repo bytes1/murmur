@@ -19,6 +19,7 @@ import {
 import { parseTradingConfig, type TradingConfig } from "../trading/config";
 import { parseWorkflowConfig, type WorkflowConfig } from "../workflows/config";
 import { createFinancialWorkflow } from "../workflows/finance";
+import { villageSuggestionsEnabled } from "../workflows/village-conversation";
 import type { WorkflowCommerce } from "./paid-research";
 import { createWorkflowProviders, type FinancialWorkflow } from "../workflows/index";
 import {
@@ -69,6 +70,7 @@ export interface InngestRuntimeContext {
   readonly oracleService: OracleRuntimeService;
   readonly qaOperatorExecutionAllowed: boolean;
   readonly qaScheduledPublishAllowed?: boolean;
+  readonly qaVillageSuggestionPublishAllowed?: boolean;
   readonly releaseGates: ReleaseReadinessGates;
   readonly commerce?: WorkflowCommerce;
 }
@@ -87,6 +89,7 @@ export async function withInngestContext<T>(
   opts: {
     readonly operatorAuthorized?: boolean;
     readonly scheduledCron?: boolean;
+    readonly villageSuggestion?: boolean;
     readonly envOverride?: Record<string, string | undefined>;
   },
   fn: (ctx: InngestRuntimeContext) => Promise<T>,
@@ -112,6 +115,7 @@ export async function withInngestContext<T>(
   const qaScheduledPublishAllowed =
     qaOperatorExecutionAllowed &&
     parseBooleanSwitch(env.ENABLE_INNGEST_QA_SCHEDULED_PUBLISH, false);
+  const qaVillageSuggestionPublishAllowed = qaOperatorExecutionAllowed && villageSuggestionsEnabled(env);
 
   const db = createMurmurDatabase(runtime.database);
   try {
@@ -127,14 +131,14 @@ export async function withInngestContext<T>(
     const keeper = createKeeper({ db, runtime, boot, env });
 
     // For an explicitly operator-authorized QA run (when ENABLE_INNGEST_QA_EXECUTION=true),
-    // or a scheduled QA cron when the operator explicitly opts in via
-    // ENABLE_INNGEST_QA_SCHEDULED_PUBLISH=true, allow finance execution to proceed into
+    // or an explicitly enabled source of automated QA work, allow finance execution to proceed into
     // Keeper's live Concordium + Solana attestation and atomic Mint daily budget gates.
     // Release readiness gates remain truthfully reported as QA GATED.
     const qaSingleRunAuthorized = Boolean(
       runtime.appStage === "qa" &&
         qaOperatorExecutionAllowed &&
-        (opts.operatorAuthorized || (opts.scheduledCron && qaScheduledPublishAllowed)),
+        (opts.operatorAuthorized || (opts.scheduledCron && qaScheduledPublishAllowed) ||
+          (opts.villageSuggestion && qaVillageSuggestionPublishAllowed)),
     );
     const effectiveRuntime: RuntimeConfig = qaSingleRunAuthorized
       ? { ...runtime, autonomousExecutionEnabled: true }
@@ -185,6 +189,7 @@ export async function withInngestContext<T>(
       oracleService,
       qaOperatorExecutionAllowed,
       qaScheduledPublishAllowed,
+      qaVillageSuggestionPublishAllowed,
       releaseGates,
     });
   } finally {

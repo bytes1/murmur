@@ -11,6 +11,7 @@ import { useRuntimeVillageData } from "../hooks/use-runtime-village-data";
 import { useVillageStore } from "../stores/use-village-store";
 import { Village2DFallback } from "./Village2DFallback";
 import { VillageHUD } from "./VillageHUD";
+import { VillageConversationPanel } from "./VillageConversationPanel";
 import { WelcomeGuide } from "./WelcomeGuide";
 import { ActivityNotice } from "@/features/activity/notice";
 
@@ -83,6 +84,7 @@ export function VillageExperience({ compact = false, initialView, initialHub }: 
         )}
         <WelcomeGuide />
         <ActivityNotice />
+        <VillageConversationPanel />
       </div>
     );
   }

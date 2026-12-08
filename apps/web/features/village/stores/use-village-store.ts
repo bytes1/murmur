@@ -187,6 +187,7 @@ export interface VillageStoreState {
   selectedHubId: string | null;
   /** Citizen currently inspected in CitizenProfilePanel. */
   selectedCitizenId: string | null;
+  conversationAgentId: string | null;
   followedCitizenId: string | null;
   followedMarket: VillageMarketFollow | null;
   setFollowedMarket: (market: VillageMarketFollow | null) => void;
@@ -226,6 +227,7 @@ export interface VillageStoreState {
   toggleReducedMotion: () => void;
   setSelectedHubId: (hubId: string | null) => void;
   setSelectedCitizenId: (citizenId: string | null) => void;
+  setConversationAgentId: (citizenId: string | null) => void;
   setNearbyHubId: (hubId: string | null) => void;
   syncFrameSnapshot: (
     pose: PlayerPose,
@@ -256,6 +258,7 @@ export const useVillageStore = create<VillageStoreState>((set, get) => ({
   nearbyHubId: "central-plaza",
   selectedHubId: null,
   selectedCitizenId: null,
+  conversationAgentId: null,
   followedMarket: null,
   liveMoments: [],
   replayMoment: null,
@@ -315,6 +318,7 @@ export const useVillageStore = create<VillageStoreState>((set, get) => ({
 
   setSelectedCitizenId: (selectedCitizenId) =>
     set({ selectedCitizenId, selectedHubId: null }),
+  setConversationAgentId: (conversationAgentId) => set({ conversationAgentId }),
 
   setFollowedMarket: (followedMarket) => set({ followedMarket, followedCitizenId: null }),
   showLiveMoment: (moment) => set((state) => ({ liveMoments: nextMomentCues(state.liveMoments, moment) })),
