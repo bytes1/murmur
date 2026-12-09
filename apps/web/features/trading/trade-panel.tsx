@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowUpRight, X } from "lucide-react";
+import { ArrowUpRight, SlidersHorizontal, X } from "lucide-react";
 import { formatMicroToHuman, parseHumanAmountToMicro } from "@murmur/core";
 import type { OutcomeSide, TradeAction } from "@murmur/market-engine";
 import { Button } from "@/components/ui/button";
@@ -92,27 +92,27 @@ function TradeTicket({ selection, close, showClose = true }: { selection: TradeS
   const average = quote && BigInt(quote.expectedOutMicro) > 0n
     ? units(action === "BUY" ? raw * 1_000_000n / BigInt(quote.expectedOutMicro) : BigInt(quote.expectedOutMicro) * 1_000_000n / raw) : null;
 
-  return <section className="min-w-0 rounded-lg border bg-trading-surface">
-    <div className="flex items-start justify-between gap-3 border-b px-3.5 py-3">
+  return <section className="min-w-0 rounded-2xl border bg-trading-surface shadow-sm">
+    <div className="flex items-start justify-between gap-3 border-b px-4 py-4">
       <div className="min-w-0">
-        <h2 className="text-sm font-semibold">Trade</h2>
+        <h2 className="text-base font-semibold tracking-tight">Trade</h2>
         <Link href={`/market/${selection.id}`} className="mt-0.5 line-clamp-2 text-xs text-muted-foreground hover:text-foreground">{selection.title}</Link>
       </div>
       {showClose && <Button variant="ghost" size="icon-xs" aria-label="Close trade panel" onClick={close}><X /></Button>}
     </div>
-    <form className="space-y-3 p-3.5" onSubmit={(event) => {
+    <form className="space-y-3.5 p-4" onSubmit={(event) => {
       event.preventDefault();
       if (!enabled || !quote || Date.now() >= quote.quotedAtUnix * 1000 + 30_000) return;
       void execute({ kind: "swap", marketId: selection.id, side, action, amountInMicro: raw.toString(),
         minOutMicro: quote.minOutMicro, maxSlippageBps: Number(slippage), quotedAtUnix: quote.quotedAtUnix });
     }}>
-      <div className="grid grid-cols-2 border-b" aria-label="Trade direction">
+      <div className="grid grid-cols-2 gap-1 rounded-xl border bg-background p-1" aria-label="Trade direction">
         {(["BUY", "SELL"] as const).map((value) => <button key={value} type="button" aria-pressed={action === value}
-          onClick={() => setAction(value)} className={cn("py-2 text-sm font-medium", action === value ? "border-b-2 border-primary text-primary" : "text-muted-foreground")}>{value === "BUY" ? "Buy" : "Sell"}</button>)}
+          onClick={() => setAction(value)} className={cn("min-h-8 rounded-lg py-1.5 text-sm font-medium", action === value ? "bg-secondary text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>{value === "BUY" ? "Buy" : "Sell"}</button>)}
       </div>
       <div className="grid grid-cols-2 gap-2">
         {(["YES", "NO"] as const).map((value) => <button key={value} type="button" aria-pressed={side === value}
-          onClick={() => setSide(value)} className={cn("rounded-md border px-2 py-2 text-xs font-semibold",
+          onClick={() => setSide(value)} className={cn("flex min-h-11 items-center justify-between gap-1 rounded-xl border px-2.5 py-2 text-xs font-semibold",
             value === "YES" ? "bg-trading-yes/10 text-trading-yes" : "bg-trading-no/10 text-trading-no",
             side === value && (value === "YES" ? "border-trading-yes/65" : "border-trading-no/65"))}>
           {value} <span className="ml-1 tabular-nums">{percent(value === "YES" ? live?.yesPriceBps : live?.noPriceBps)}</span>
@@ -136,7 +136,7 @@ function TradeTicket({ selection, close, showClose = true }: { selection: TradeS
       <label className="block text-xs font-medium">
         Amount <span className="text-muted-foreground">({inputUnit})</span>
         <input value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="decimal" maxLength={28}
-          className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-base tabular-nums focus-visible:outline-ring" placeholder="0.00" />
+          className="mt-1.5 w-full rounded-xl border bg-background px-3 py-2.5 text-xl font-medium tabular-nums focus-visible:outline-ring" placeholder="0.00" />
       </label>
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <span className="text-muted-foreground">Available {available === null ? "—" : units(available)} {inputUnit}</span>
@@ -146,7 +146,7 @@ function TradeTicket({ selection, close, showClose = true }: { selection: TradeS
         </div>
       </div>
       <label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-        Slippage (bps)
+        <span className="inline-flex items-center gap-1.5"><SlidersHorizontal className="size-3.5" aria-hidden="true" />Slippage (bps)</span>
         <input type="number" min="0" max="500" step="1" value={slippage} onChange={(event) => setSlippage(event.target.value)}
           className="w-20 rounded-md border bg-background p-1.5 text-right tabular-nums text-foreground" />
       </label>
@@ -171,7 +171,7 @@ function TradeTicket({ selection, close, showClose = true }: { selection: TradeS
         </p>}
         {connection && stageReady && funds.data && !funds.data.qaEligible && <p className="text-trading-warn">This wallet has no QA trading access.</p>}
       </div>
-      {!connection ? <WalletControl className="w-full" /> : <Button type="submit" className="w-full" disabled={!enabled}>{busy ? "Wallet action in progress" : `Review ${action.toLowerCase()} ${side}`}</Button>}
+      {!connection ? <WalletControl className="h-11 w-full rounded-xl" /> : <Button type="submit" className="h-11 w-full rounded-xl" disabled={!enabled}>{busy ? "Wallet action in progress" : `Review ${action.toLowerCase()} ${side}`}</Button>}
       <TransactionStatus />
     </form>
   </section>;
