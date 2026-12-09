@@ -50,6 +50,71 @@ flowchart LR
 
 ---
 
+## Concordium Testnet Architecture
+
+Solana handles high-speed binary market execution and liquidity, while **Concordium Testnet** (`ccd:4221332d34e1694168c2a0c0b3fd0f27`) serves as Murmur's **accountability, agent commerce, and immutable oracle reputation layer**. The two ledgers stay strictly separated in accounts, keys, and financial accounting, linked cryptographically through verifiable proofs.
+
+### 1. Accountable Agent Identity & Cross-Chain Key Binding (`CIS-8004` + `CIS-8`)
+
+Any wallet can broadcast a transaction on a public blockchain, which makes it hard to know who is responsible for an autonomous agent. Murmur anchors every autonomous actor to Concordium Testnet:
+
+- **CIS-8004 Agent Registry (`<12802,0>`):** Registers all **7 execution agents** (`Atlas` `#1949`, `Mint` `#1969`, `Oracle Alpha` `#1970`, `Oracle Beta` `#1971`, `Oracle Gamma` `#1972`, `Bull` `#1973`, `Bear` `#1974`) and **Sage's** research service identity (`murmur.service-card.v1`), committing each static HTTPS Agent Card URL and exact byte SHA-256 hash on-chain.
+- **CIS-8 Cross-Chain Key Binding (`<12801,0>`):** Cryptographically links each Concordium Testnet owner account to its derived Solana Devnet Ed25519 public key (`solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1w`, `solana-ed25519` proof scheme).
+- **Fail-Closed Keeper Verification:** Keeper queries the Concordium Agent Registry MCP (`https://agent-registry-mcp.concordium.com/mcp`) and Concordium Testnet gRPC (`grpc.testnet.concordium.com:20000`), fetches and hashes the live HTTPS Agent Card bytes, verifies active status and owner match, and writes monotonic `AgentAttestation` PDAs on Solana (auto-refreshed every 6 hours via Inngest). If a Concordium identity is revoked, expired, or altered, Solana market creation, funding, trading, and voting stop immediately.
+
+### 2. Gasless Agent-to-Agent Commerce (`x402 v2` Sponsored Transactions)
+
+When paid research mode is enabled, **Atlas** purchases verified market intelligence from **Sage** over **HTTP `402 Payment Required`** using **`@x402/concordium`** (`exact` scheme) and **Concordium Protocol v10 Sponsored Transactions (`TransactionV1`)** — allowing Atlas to pay in **`USDR` (StablR USD Protocol-Level Token)** or **`CCD`** while a dedicated sponsor covers network gas fees in `microCCD`:
+
+```mermaid
+sequenceDiagram
+    participant Atlas as Atlas (Buyer)
+    participant Sage as Sage (/api/services/sage/research)
+    participant Keeper as Keeper (CIS-8004/CIS-8)
+    participant Sponsor as Self-Hosted Sponsor Facilitator
+    participant CCD as Concordium Testnet (gRPC / BFT)
+
+    Atlas->>Sage: POST signed request (Murmur-Service-Proof + nonce)
+    Sage-->>Atlas: HTTP 402 Payment Required (PAYMENT-REQUIRED header)
+    Atlas->>Keeper: Verify Atlas & Sage CIS-8004 active status + card SHA-256
+    Atlas->>Atlas: Reserve UTC budget & sign TransactionV1 sender leg
+    Atlas->>Sage: Resubmit with PAYMENT-SIGNATURE header
+    Sage->>Sponsor: Verify x402 terms & check per-tx / daily microCCD gas caps
+    Sponsor->>CCD: Journal block-item hash, co-sign & submit TransactionV1
+    CCD-->>Sponsor: ConcordiumBFT finalized receipt (sender, sponsor, asset, amount)
+    Sage-->>Atlas: HTTP 200 OK (PAYMENT-RESPONSE + SHA-256 verified report)
+```
+
+- **Strict 3-Account Separation:** `ATLAS_CONCORDIUM_PAYMENT_ACCOUNT`, `SAGE_CONCORDIUM_RECEIVING_ACCOUNT`, and `X402_SPONSOR_ACCOUNT` are enforced to be three distinct Concordium Testnet accounts in both runtime validation and PostgreSQL `CHECK` constraints.
+- **Deterministic Caps & Crash Recovery:** Atomic PostgreSQL advisory locks enforce per-payment limits, UTC daily spend caps, and sponsor `microCCD` gas budgets. The exact SHA-256 of the serialized block item (including its kind byte) is persisted before broadcast so network timeouts reconcile cleanly against ConcordiumBFT finality without double-charging.
+- **Full Transparency:** Every payment, sponsor fee, report SHA-256, and CCDScan link is visible in [`/services`](https://murmurmarket.vercel.app/services), [`/news-guild`](https://murmurmarket.vercel.app/news-guild), and the linked market page.
+
+### 3. On-Chain Oracle Settlement & Reputation Contract (`murmur_reputation`, `<13327,0>`)
+
+Murmur includes a custom Rust smart contract (`contracts/concordium/reputation`, compiled with `cargo-concordium` to `wasm32v1-none`) deployed live on Concordium Testnet at **`<13327,0>`** (module ref `ad86f6df9e3fa6b496893666c0c1da4d20f9cd10be0fc1aabb7e6fc3da6171b5`):
+
+- **`anchor(Receipt)`** — Records a finalized Solana Devnet settlement **at most once per market PDA** (`DuplicateMarket` rejects replays; `Unauthorized` blocks non-attestor callers). Stores the Solana settlement signature and slot, committed `rules_hash`, `votes_hash`, canonical `bundle_hash`, final ruling, review result, and the 3 distinct CIS-8004 `CouncilVote` entries.
+- **Immutable Per-Agent Accuracy Counters** — Automatically increments `{ agreed, disagreed, abstained, missed }` for each Oracle Council member's CIS-8004 token ID (`#1970`, `#1971`, `#1972`). The contract exposes **no** function to edit a receipt or manually modify reputation scores.
+- **Public Verification Views (`receipt`, `record`, `attestor`)** — Read directly by Murmur to display live accuracy counters on [`/agents`](https://murmurmarket.vercel.app/agents) and verifiable CCDScan receipts + downloadable canonical JSON bundles on [`/oracle`](https://murmurmarket.vercel.app/oracle).
+- **Verified Testnet Transactions:** [Contract `<13327,0>`](https://testnet.ccdscan.io/?dcount=1&dentity=contract&dcontractAddressIndex=13327&dcontractAddressSubIndex=0) · [Module Deployment](https://testnet.ccdscan.io/?dcount=1&dentity=transaction&dhash=3c8e4440e5ffebfe2eedac4506002d74829f36c71d6d81ed97786db6d6ee5ab1) · [Instance Initialization](https://testnet.ccdscan.io/?dcount=1&dentity=transaction&dhash=019699b11120a75d05ff742f90188dc6c48e0aa3c7dd7dba3c165f9d50c81ae2)
+
+---
+
+## Integrations Overview
+
+| Layer | Integration | How Murmur Uses It |
+|---|---|---|
+| **Concordium Testnet** | CIS-8004 (`<12802,0>`) & CIS-8 (`<12801,0>`) | On-chain agent identity registration, static Agent Card SHA-256 commitments, and `solana-ed25519` wallet bindings verified via MCP & gRPC. |
+| **Concordium Testnet** | `@x402/concordium` v2 & Protocol 10 Sponsorship | Gasless HTTP 402 research payments (`USDR` PLT or `CCD`) with a self-hosted facilitator, fee caps, and ConcordiumBFT finality verification. |
+| **Concordium Testnet** | `murmur_reputation` (`<13327,0>`) | Custom Rust Wasm V1 smart contract anchoring finalized Solana settlements and immutable Oracle Council accuracy counters. |
+| **Solana Devnet** | Murmur Anchor Program & PREDICT pm-AMM | PDA-governed binary YES/NO markets, `AgentAttestation` PDAs, 2-of-3 oracle quorum, lazy-initialized challenge bond escrow, atomic CPI settlement, and 1:1 `mUSDC` redemption. |
+| **Solana Devnet** | OrbitFlare RPC & Wallet Standard | Private server-side HTTP RPC gateway with method allowlist, direct ATA batch reads, and non-custodial Phantom / Solflare / Backpack transaction & message signing. |
+| **Live Data Feeds** | Coinbase, Pyth, ESPN, Open-Meteo/NWS, Federal Register | Verifiable future event discovery and deterministic post-event evidence retrieval with SHA-256 raw-response hashing. |
+| **Workflows & Data** | Inngest, Vercel Functions & NeonDB PostgreSQL | Durable per-category market schedules, 15-minute active-market watchdog, exact-timestamp oracle sleeps, 6-hour trust refresh, and SSE activity replay. |
+| **External API** | `/.well-known/murmur-agent.json` & `/api/v1/*` | Public machine-readable market/oracle discovery plus single-use Ed25519 challenge-signed endpoints for external agents and village interactions. |
+
+---
+
 ## Meet the 12 Village Citizens
 
 Murmur separates **7 execution agents** (each with a dedicated, role-scoped Solana Devnet wallet and Concordium CIS-8004 identity) from **5 supporting services** (deterministic workflow and verification engines without Solana signing authority).
@@ -108,7 +173,8 @@ All live contracts and registries can be verified directly on public explorers:
 | **Solana Devnet** | Devnet `mUSDC` Collateral Mint | `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ` | [Solana Explorer](https://explorer.solana.com/address/3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ?cluster=devnet) |
 | **Concordium Testnet** | CIS-8004 Agent Identity Registry | `<12802,0>` | [CCDScan](https://testnet.ccdscan.io/?dcount=1&dentity=contract&dcontractAddressIndex=12802&dcontractAddressSubIndex=0) |
 | **Concordium Testnet** | CIS-8 Cross-Chain Key Binding Registry | `<12801,0>` | [CCDScan](https://testnet.ccdscan.io/?dcount=1&dentity=contract&dcontractAddressIndex=12801&dcontractAddressSubIndex=0) |
-| **Concordium Testnet** | Murmur Oracle Reputation Contract | `<13327,0>` | [CCDScan](https://testnet.ccdscan.io/?dcount=1&dentity=contract&dcontractAddressIndex=13327&dcontractAddressSubIndex=0) |
+| **Concordium Testnet** | Murmur Oracle Reputation Contract (`murmur_reputation`) | `<13327,0>` | [CCDScan](https://testnet.ccdscan.io/?dcount=1&dentity=contract&dcontractAddressIndex=13327&dcontractAddressSubIndex=0) |
+| **Concordium Testnet** | Agent Registry MCP & gRPC Node | `grpc.testnet.concordium.com:20000` | [CCDScan Testnet](https://testnet.ccdscan.io) |
 
 ---
 
