@@ -46,6 +46,12 @@ function safeReason(error: unknown, fallback = "COMMERCE_DEPENDENCY_UNAVAILABLE"
     error instanceof PolicyRejection || error instanceof WorkflowBlocked ? error.code : fallback;
 }
 
+async function checkoutRejection(response: Response, fallback: string) {
+  const data: unknown = await response.json().catch(() => null);
+  const code = data && typeof data === "object" && "error" in data ? data.error : null;
+  return new CommerceError(typeof code === "string" && /^[A-Z][A-Z0-9_]{0,79}$/.test(code) ? code : fallback);
+}
+
 async function verifyIdentity(read: () => Promise<unknown>) {
   let lastError: unknown;
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -184,8 +190,9 @@ export function createCommerceService(deps: {
       evidenceHashes: [event.reference.rawBytesSha256, event.historicalCheck.rawBytesSha256],
       freshness: "verified", assessment: research.assessment, event: { category: event.category, subject: event.subject,
         observationTimestampUtc: event.observationTimestampUtc, reference: observation(event.reference), historical: observation(event.historicalCheck) } });
+    // The quote may be retried during the already authorized window. Each signed transaction keeps its own shorter expiry.
     return repo.change(claim, "PAYMENT_REQUIRED", { reportJson: draft as Prisma.InputJsonValue,
-      quoteExpiresAt: new Date(Date.now() + (config.timeoutSeconds + 35) * 1000), nextAttemptAt: null, reason: null }, "payment_required");
+      quoteExpiresAt: claim.fundingAuthorizedUntil, nextAttemptAt: null, reason: null }, "payment_required");
   }
 
   async function reportFor(row: CommerceRow) {
@@ -337,8 +344,12 @@ export function createCommerceService(deps: {
         ...(payment ? { [signedHeader]: payment } : {}) } });
     if (row.status !== "PAYMENT_SIGNED") {
       const response = await request(null);
-      if (response.status !== 402 || !response.headers.get(quoteHeader)) throw new CommerceError("X402_REQUIREMENT_MISSING");
-      const required = decodePaymentRequiredHeader(response.headers.get(quoteHeader)!);
+      // An overlapping run may already have submitted or delivered this request.
+      if (response.ok) return;
+      if (response.status !== 402) throw await checkoutRejection(response, "X402_QUOTE_REQUEST_FAILED");
+      const encodedRequirements = response.headers.get(quoteHeader);
+      if (!encodedRequirements) throw new CommerceError("X402_REQUIREMENT_MISSING");
+      const required = decodePaymentRequiredHeader(encodedRequirements);
       const expected = await chain.requirements(row);
       if (required.x402Version !== 2 || required.accepts.length !== 1 || !required.resource) {
         throw new CommerceError("X402_REQUIREMENT_MISMATCH");
@@ -360,7 +371,7 @@ export function createCommerceService(deps: {
     }
     if (typeof row.signedPayment !== "string") throw new CommerceError("SIGNED_PAYMENT_UNAVAILABLE");
     const posted = await request(row.signedPayment);
-    if (!posted.ok) throw new CommerceError("SAGE_PAYMENT_REQUEST_FAILED");
+    if (!posted.ok) throw await checkoutRejection(posted, "SAGE_PAYMENT_REQUEST_FAILED");
     if (posted.status === 200) {
       const original = await reportFor(await load(row.id));
       const delivered = await posted.json() as { reportHash?: string };

@@ -712,6 +712,7 @@ describe("Part 14: Concordium x402 agent commerce & service economy", () => {
     await service.run(auth.requestId);
     const delivered = fake.commerceRows.get(auth.requestId)!;
     expect(delivered.status).toBe("SERVICE_DELIVERED");
+    expect(delivered.quoteExpiresAt).toEqual(delivered.fundingAuthorizedUntil);
     expect(delivered.transactionHash).toBe(SAMPLE_TX_HASH);
     expect(delivered.sponsorFeeAtomic).toBe(31_500n);
     expect(typeof delivered.reportHash).toBe("string");
@@ -951,6 +952,22 @@ describe("Part 14: Concordium x402 agent commerce & service economy", () => {
     expect(decoded402.accepts[0]?.amount).toBe("10000");
     expect(decoded402.accepts[0]?.payTo).toBe(SAGE_ADDR);
     expect(decoded402.accepts[0]?.extra?.feePayer).toBe(SPONSOR_ADDR);
+
+    // Failed quote responses preserve the cause and never sign or submit a payment.
+    vi.mocked(chain.requirements).mockRejectedValueOnce(new CommerceError("CONCORDIUM_PAYMENT_RPC_UNAVAILABLE"));
+    await service.run(quoteId, task.id);
+    expect(fake.commerceRows.get(quoteId)).toMatchObject({
+      status: "PAYMENT_REQUIRED", reason: "CONCORDIUM_PAYMENT_RPC_UNAVAILABLE", transactionHash: null,
+    });
+    const retry = fake.commerceRows.get(quoteId)!;
+    retry.nextAttemptAt = new Date(Date.now() - 1_000);
+    retry.quoteExpiresAt = new Date(Date.now() - 1_000);
+    await service.run(quoteId, task.id);
+    expect(fake.commerceRows.get(quoteId)).toMatchObject({
+      status: "EXPIRED", reason: "PAYMENT_QUOTE_UNAVAILABLE", transactionHash: null,
+    });
+    expect(getSignCalls()).toBe(1);
+    expect(getSettleCalls()).toBe(1);
   });
 
   it("normalizes commerce SSE activity, gates finalized routing, and strips private fields in outbox", async () => {
