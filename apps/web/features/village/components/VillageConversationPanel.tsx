@@ -23,6 +23,7 @@ const statusLabels: Record<string, string> = {
   RESEARCHED: "Atlas is drafting the market",
   APPROVED: "Sentinel approved the rules",
   PROPOSAL_READY: "Proposal is ready",
+  CAPACITY_REACHED: "Market capacity reached",
   REJECTED: "Suggestion declined",
   RESEARCH_UNSUITABLE: "Evidence review declined",
   NO_ELIGIBLE_EVENT: "No eligible event found",

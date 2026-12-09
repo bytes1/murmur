@@ -572,6 +572,7 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
 
     let reconcileResponse: "clear" | "unknown" | "failed" = "clear";
     const finance = {
+      checkMarketCapacity: vi.fn<() => Promise<"ACTIVE_MARKET_LIMIT" | null>>().mockResolvedValue(null),
       authorize: vi.fn(async () => undefined),
       reserve: vi.fn(async () => undefined),
       create: vi.fn(async () => "mkt_devnet_01"),
@@ -634,6 +635,16 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
       operatorAuthorized: true,
       triggerSource: "operator" as const,
     };
+
+    finance.checkMarketCapacity.mockResolvedValueOnce("ACTIVE_MARKET_LIMIT");
+    const capacityTools = makeStepTools();
+    const atCapacity = await executeMarketCycle({
+      eventData: { ...slotEvent, slotIso: "2026-12-07T18:01:00.000Z" },
+      step: capacityTools.marketStep, withContext, now: () => nowDate,
+    });
+    expect(atCapacity).toMatchObject({ status: "CAPACITY_REACHED", reason: "ACTIVE_MARKET_LIMIT" });
+    expect(capacityTools.ranSteps).not.toContain("echo-discover");
+    expect(commerce.authorize).not.toHaveBeenCalled();
 
     // Attempt 1: Interrupt immediately AFTER create-market finishes
     const run1 = makeStepTools({ failAfterStep: "create-market" });
@@ -759,6 +770,19 @@ describe("Inngest durable workflows on Vercel + Neon", () => {
     expect(cronFinance.create).toHaveBeenCalledTimes(1);
     expect(cronFinance.fund).toHaveBeenCalledTimes(1);
     expect(cronFinance.publish).toHaveBeenCalledTimes(1);
+
+    const raceStore = createFakeStore();
+    const race = await executeMarketCycle({
+      eventData: { ...slotEvent, triggerSource: "cron", operatorAuthorized: false },
+      step: makeStepTools().marketStep,
+      withContext: (opts, run) => withScheduledQaContext(opts, (ctx) => run({
+        ...ctx, db: raceStore.db, finance: { ...cronFinance, async reserve() { throw new WorkflowBlocked("MARKET_HOURLY_LIMIT"); } },
+      })),
+      now: () => nowDate,
+    });
+    expect(race).toMatchObject({ status: "CAPACITY_REACHED", reason: "MARKET_HOURLY_LIMIT" });
+    expect(raceStore.tasks.get(race.taskId)).toMatchObject({ status: "CAPACITY_REACHED", lastError: "MARKET_HOURLY_LIMIT" });
+    expect(cronFinance.create).toHaveBeenCalledTimes(1);
   });
 
   it("sleeps until exact observation & challenge deadlines for unchallenged markets and handles disputed & no-quorum branches", async () => {

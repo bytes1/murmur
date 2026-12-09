@@ -22,6 +22,7 @@ import {
   WorkflowBlocked,
 } from "../workflows/proposals";
 import { discoverFutureEvents } from "../workflows/index";
+import { isMarketCapacityReason } from "../workflows/finance";
 import { reviewVillageSuggestion, suggestionSlotKey, villageSuggestionSchema, villageSuggestionsEnabled, VILLAGE_SUGGESTION_JOB } from "../workflows/village-conversation";
 import {
   buildSlotIdempotencyKey,
@@ -94,6 +95,7 @@ const TERMINAL_SLOT_STATUSES = new Set([
   "RESEARCH_UNSUITABLE",
   "REJECTED",
   "EXPIRED_SKIPPED",
+  "CAPACITY_REACHED",
   "FAILED",
 ]);
 
@@ -346,6 +348,21 @@ export async function executeMarketCycle(params: {
       updateSlotRecord(ctx, claimed.taskId, "FAILED", { ...progress, reason }, { agentId: "atlas", reason, completed: true })));
     return { taskId: claimed.taskId, slotKey: claimed.slotKey, slotIso: claimed.slotIso, stage: claimed.stage,
       status: "FAILED", duplicate: false, reason };
+  }
+
+  if (claimed.canExecuteFinancial && !progress.sourceEventId) {
+    const capacityReason = await params.step.run("check-market-capacity", () => runWithCtx(ctxOpts, async (ctx) => {
+      const reason = await ctx.finance.checkMarketCapacity?.() ?? null;
+      if (reason) {
+        await updateSlotRecord(ctx, claimed.taskId, "CAPACITY_REACHED", { ...progress, reason },
+          { agentId: "mint", reason, completed: true });
+      }
+      return reason;
+    }));
+    if (capacityReason) {
+      return { taskId: claimed.taskId, slotKey: claimed.slotKey, slotIso: claimed.slotIso, stage: claimed.stage,
+        status: "CAPACITY_REACHED", duplicate: false, reason: capacityReason };
+    }
   }
 
   // Step 2: Echo discovers fresh future events and selects at most ONE eligible event
@@ -760,7 +777,7 @@ export async function executeMarketCycle(params: {
           if (claimed.request && !ctx.qaVillageSuggestionPublishAllowed) throw new WorkflowBlocked("VILLAGE_SUGGESTIONS_DISABLED");
           await ctx.finance.authorize(claimed.stage);
           await ctx.finance.reserve(progress.proposalId!, claimed.stage);
-          const nextProgress: SlotProgress = { ...progress, reserved: true };
+          const nextProgress: SlotProgress = { ...progress, reserved: true, reason: undefined };
           await updateSlotRecord(ctx, claimed.taskId, "BUDGET_RESERVED", nextProgress, {
             agentId: "mint",
             activityType: "treasury.budget_reserved",
@@ -768,19 +785,28 @@ export async function executeMarketCycle(params: {
           return nextProgress;
         } catch (error) {
           if (error instanceof WorkflowBlocked) {
-            await updateSlotRecord(ctx, claimed.taskId, "APPROVED", {
+            const atCapacity = isMarketCapacityReason(error.code);
+            const nextProgress: SlotProgress = {
               ...progress,
               reason: error.code,
-            }, {
+            };
+            await updateSlotRecord(ctx, claimed.taskId, atCapacity ? "CAPACITY_REACHED" : "APPROVED", nextProgress, {
               agentId: "mint",
               reason: error.code,
+              completed: atCapacity,
               activityType: "workflow.blocked",
             });
+            if (atCapacity) return nextProgress;
           }
           throw error;
         }
       }),
     );
+    if (!progress.reserved && isMarketCapacityReason(progress.reason)) {
+      return { taskId: claimed.taskId, slotKey: claimed.slotKey, slotIso: claimed.slotIso, stage: claimed.stage,
+        status: "CAPACITY_REACHED", duplicate: false, sourceEventId: progress.sourceEventId,
+        proposalId: progress.proposalId, reason: progress.reason };
+    }
   }
 
   // Step 6: Retry-safe on-chain market creation (always reconciles prior intent first).

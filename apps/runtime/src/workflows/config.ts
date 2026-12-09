@@ -60,7 +60,7 @@ export function parseWorkflowConfig(env: Record<string, string | undefined>) {
     liquidityMicro: liquidity,
     dailyLiquidityMicro: integer(env, "MAX_DAILY_MARKET_LIQUIDITY_MICRO", 500_000_000, liquidity, 1_000_000_000),
     dailySolLamports: integer(env, "MAX_DAILY_MARKET_SOL_LAMPORTS", 500_000_000, 1_000_000, 1_000_000_000),
-    maxActiveMarkets: integer(env, "MAX_ACTIVE_MARKETS", 10, 1, 100),
+    maxActiveMarkets: integer(env, "MAX_ACTIVE_MARKETS", 15, 1, 100),
     maxMarketsPerHour: integer(env, "MAX_MARKETS_CREATED_PER_HOUR", 6, 1, 20),
     oraclePolicy: {
       quorum: integer(env, "ORACLE_QUORUM", 2, 2, 2),

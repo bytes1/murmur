@@ -24,6 +24,7 @@ const financeLock = 714017;
 const reserveLock = 714018;
 const activeAllocations = ["RESERVED", "RECONCILIATION_REQUIRED"];
 const countedAllocations = [...activeAllocations, "COMMITTED", "CONFIRMED"];
+const marketCreationWindowMs = 3_600_000;
 const agentRoles = [
   { id: "atlas", capability: AGENT_CAPABILITY_BITS.CREATE, capabilityName: "CREATE" },
   { id: "mint", capability: AGENT_CAPABILITY_BITS.FUND, capabilityName: "FUND" },
@@ -51,6 +52,20 @@ function keys(proposalId: string, canonicalKey: string) {
     fund: `market:fund:${proposalId}`, create: `market:create:${canonicalKey}` };
 }
 const sum = (rows: readonly { amountMicro: string }[]) => rows.reduce((total, row) => total + BigInt(row.amountMicro), 0n);
+
+function openMarketFilter(now: Date) {
+  return { tradingEndAtUtc: { gt: now }, onchainStatus: "OPEN", isSmokeTest: false };
+}
+
+function marketCapacityReason(open: number, hourly: number, config: WorkflowConfig) {
+  if (open >= config.maxActiveMarkets) return "ACTIVE_MARKET_LIMIT";
+  if (hourly >= config.maxMarketsPerHour) return "MARKET_HOURLY_LIMIT";
+  return null;
+}
+
+export function isMarketCapacityReason(reason: string | null | undefined) {
+  return reason === "ACTIVE_MARKET_LIMIT" || reason === "MARKET_HOURLY_LIMIT" || reason === "MARKET_RATE_LIMIT";
+}
 
 export function checkBudget(input: {
   amount: bigint; solCost: bigint; collateralBalance: bigint; solBalance: bigint;
@@ -211,6 +226,17 @@ export function createFinancialWorkflow(input: {
   }
 
   return {
+    async checkMarketCapacity() {
+      const now = new Date();
+      const [open, hourly] = await Promise.all([
+        db.prisma.market.count({ where: openMarketFilter(now) }),
+        db.prisma.treasuryAllocation.count({ where: {
+          agentId: "mint", status: { in: countedAllocations }, idempotencyKey: { endsWith: ":SOL_CREATE" },
+          createdAt: { gte: new Date(now.getTime() - marketCreationWindowMs) },
+        } }),
+      ]);
+      return marketCapacityReason(open, hourly, config);
+    },
     async authorize(stage) { await checkTrust(stage); },
     async reserve(proposalId, stage) {
       const { proposal, event, trust } = await validateProposalForFinance(proposalId, stage);
@@ -225,16 +251,18 @@ export function createFinancialWorkflow(input: {
         const now = new Date();
         const midnight = new Date(now);
         midnight.setUTCHours(0, 0, 0, 0);
-        const allocationWindowStart = new Date(Math.min(midnight.getTime(), now.getTime() - 3_600_000));
+        const hourlyStart = now.getTime() - marketCreationWindowMs;
+        const allocationWindowStart = new Date(Math.min(midnight.getTime(), hourlyStart));
         const [open, allocations] = await Promise.all([
-          tx.market.count({ where: { tradingEndAtUtc: { gt: now }, onchainStatus: "OPEN", isSmokeTest: false } }),
+          tx.market.count({ where: openMarketFilter(now) }),
           tx.treasuryAllocation.findMany({ where: { agentId: "mint", status: { in: countedAllocations },
             OR: [{ createdAt: { gte: allocationWindowStart } }, { status: { in: activeAllocations } }] } }),
         ]);
         const inFlight = allocations.filter((row) => row.asset === "SOL" && activeAllocations.includes(row.status));
         if (inFlight.length) throw new WorkflowBlocked("FINANCIAL_WORKER_BUSY");
-        if (open >= config.maxActiveMarkets || allocations.filter((row) => row.idempotencyKey.endsWith(":SOL_CREATE") &&
-          row.createdAt.getTime() >= now.getTime() - 3_600_000).length >= config.maxMarketsPerHour) throw new WorkflowBlocked("MARKET_RATE_LIMIT");
+        const capacity = marketCapacityReason(open, allocations.filter((row) =>
+          row.idempotencyKey.endsWith(":SOL_CREATE") && row.createdAt.getTime() >= hourlyStart).length, config);
+        if (capacity) throw new WorkflowBlocked(capacity);
         const pending = allocations.filter((row) => activeAllocations.includes(row.status));
         const daily = allocations.filter((row) => row.createdAt >= midnight);
         const policyCap = BigInt(config.dailyLiquidityMicro);

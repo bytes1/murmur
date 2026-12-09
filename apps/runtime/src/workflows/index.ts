@@ -41,6 +41,7 @@ type Progress = z.infer<typeof progressSchema>;
 type Task = NonNullable<Awaited<ReturnType<MurmurDatabase["prisma"]["agentTask"]["findUnique"]>>>;
 
 export interface FinancialWorkflow {
+  checkMarketCapacity?(): Promise<"ACTIVE_MARKET_LIMIT" | "MARKET_HOURLY_LIMIT" | null>;
   authorize(stage: AppStage): Promise<void>;
   reserve(proposalId: string, stage: AppStage): Promise<void>;
   create(proposalId: string, stage: AppStage): Promise<string>;
