@@ -572,3 +572,10 @@ Part 15 can expose Murmur's verified paid service to independently deployed exte
 
 - `/api/v1/village/conversations` uses the existing body-bound, single-use wallet proof and rate limits by wallet and by operation across runtime instances. Chat text is kept out of the task ledger and public outbox. Suggestion text is retained on its QA intake task for durable review.
 - Suggestions use the existing Inngest market cycle with a stored QA request and a dedicated slot key. Enable `ENABLE_VILLAGE_MARKET_SUGGESTIONS` alongside `ENABLE_INNGEST_QA_EXECUTION` for this entry point. Cron publication keeps its separate setting. No schema migration is required.
+
+## CoinGecko Radar · independent Long Tail feature
+
+- Set server-only `COINGECKO_API_KEY` for the Demo API and `RADAR_ENABLED=true` on the intended deployment. Existing Inngest boot and scheduled QA or public gates apply. Do not turn on global execution to test this read path. The root local env has the key and flag, with execution left unchanged. The ignored deployment env file was not edited.
+- Sync `/api/inngest` and verify `murmur-radar-cycle` every 15 minutes. Each slot claims one stage-specific ActivityEvent ID before network calls. Wait until the next slot after a failed attempt. Check `/api/radar` and `/radar?asset=solana`. Reads never invoke CoinGecko or AI. Use one enabled deployment per key to control usage.
+- Windows Node 25 required `--use-system-ca` for the manual CoinGecko probe. Do not disable TLS validation. For Turbopack junction permission errors, run `pnpm --filter @murmur/web build` outside the sandbox. No config change was needed. `node scripts/check-client-bundle.mjs` passed (38 chunks).
+- A QA scan saved 10 real assets and four perspectives, with three eligible markets returned by the read service. The scoring metric is 24h turnover, not volume growth. Source digests cover the original response bytes. Market timestamps and rule providers remain independent of Radar.

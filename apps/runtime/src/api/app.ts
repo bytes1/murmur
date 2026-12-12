@@ -39,6 +39,8 @@ import { createOracleApiRoutes, type OracleRuntimeService } from "../oracle";
 import { signedHeaders } from "../external/auth";
 import { formatMarketQuestion } from "../workflows/proposals";
 
+import { readRadar } from "./radar";
+
 export interface RuntimeDependencyProbe {
   getOrbitFlareStatus(): Promise<{
     ok: boolean;
@@ -359,6 +361,8 @@ export function createRuntimeApp(params: {
       },
     });
   });
+
+  app.get("/api/radar", async (c) => c.json(await readRadar(db, config.appStage, !!config.radarEnabled)));
 
   app.get("/api/markets", async (c) => {
     const category = c.req.query("category")?.trim().toLowerCase();

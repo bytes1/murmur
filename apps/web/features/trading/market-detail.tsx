@@ -10,6 +10,7 @@ import { explorer, useTradingClock, useTradingQuery, type MarketDetail as Market
 import { MarketEmptyState } from "./market-browser";
 import { categoryLabel, MarketCategoryIcon, TradingLayout } from "./trading-layout";
 import { ProbabilityChart } from "./probability-chart";
+import { MarketRadar } from "@/features/radar/dashboard";
 import { percent, TradeDock, units, type TradeSelection } from "./trade-panel";
 import { OracleLifecyclePanel } from "./oracle-lifecycle-panel";
 
@@ -105,6 +106,7 @@ export function MarketDetail({ id, initialTrade }: { id: string; initialTrade?: 
             </dl>
           </header>
           <ProbabilityChart history={market.history} current={market.live?.yesPriceBps} />
+          {market.category === "crypto" && !closed && <MarketRadar id={market.id} />}
           <section className="rounded-2xl border bg-trading-surface p-4 sm:p-5">
             <h2 className="mb-3 text-base font-semibold">Market information</h2>
             <dl className="grid grid-cols-1 gap-3.5 text-xs sm:grid-cols-2">

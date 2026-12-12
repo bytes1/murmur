@@ -23,6 +23,7 @@ const FORBIDDEN_FILES = [
 ];
 
 const SECRET_PATTERNS = [
+  { name: "CoinGecko API key", regex: /\bCG-[A-Za-z0-9_-]{20,}\b/ },
   {
     name: "OrbitFlare API key in URL",
     regex: /orbitflare\.com[^\s"']*api_key=(?!YOUR_LICENSE_KEY\b|TEST_PLACEHOLDER_KEY\b)[A-Za-z0-9_-]{8,}/i,

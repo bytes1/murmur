@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./radar-types": "./src/api/radar.ts",
     "./inngest": "./src/inngest/index.ts",
     "./serverless": "./src/serverless.ts"
   },

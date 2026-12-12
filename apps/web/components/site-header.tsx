@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Briefcase, Compass, Layers, Newspaper, Scale, ShieldCheck, Wallet } from "lucide-react";
+import { Briefcase, Compass, Layers, Newspaper, Radar, Scale, ShieldCheck, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { WalletControl } from "@/features/trading/wallet-control";
 import { ThemeControl } from "@/components/theme-control";
@@ -10,6 +10,7 @@ import { ThemeControl } from "@/components/theme-control";
 const NAV_LINKS = [
   { href: "/", label: "3D Village", icon: Compass },
   { href: "/markets/trending", label: "Markets", icon: Layers },
+  { href: "/radar", label: "Radar", icon: Radar },
   { href: "/oracle", label: "Oracle Tribunal", icon: Scale },
   { href: "/agents", label: "Agent Embassy", icon: ShieldCheck },
   { href: "/services", label: "Services", icon: Briefcase },
@@ -38,6 +39,7 @@ export function SiteHeader() {
 
           {trading ? <nav aria-label="Trading navigation" className="hidden items-center gap-4 text-sm md:flex">
             <Link href="/markets/trending" className="text-muted-foreground hover:text-foreground">Markets</Link>
+            <Link href="/radar" className="text-muted-foreground hover:text-foreground">Radar</Link>
             <Link href="/portfolio" className="text-muted-foreground hover:text-foreground">Portfolio</Link>
             <Link href="/" className="inline-flex items-center gap-1.5 text-primary"><Compass className="size-4" />Return to Village</Link>
           </nav> : <nav
@@ -75,7 +77,7 @@ export function SiteHeader() {
       </div>
 
       {trading ? <nav aria-label="Mobile trading navigation" className="flex items-center justify-between gap-2 border-t px-4 py-2 text-xs md:hidden">
-        <Link href="/markets/trending">Markets</Link><Link href="/portfolio">Portfolio</Link>
+        <Link href="/markets/trending">Markets</Link><Link href="/radar">Radar</Link><Link href="/portfolio">Portfolio</Link>
         <Link href="/" className="text-primary">Return to Village</Link>
       </nav> : <nav
         aria-label="Mobile navigation"

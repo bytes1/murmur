@@ -22,6 +22,7 @@ export interface RuntimeConfig {
   readonly appStage: AppStage;
   readonly appOrigin: string;
   readonly allowedOrigin: string;
+  readonly radarEnabled?: boolean;
   readonly autonomousExecutionEnabled: boolean;
   readonly allowPreBootstrapShell: boolean;
   readonly qaAllowlist: readonly string[];
@@ -149,6 +150,7 @@ export function parseRuntimeConfig(
     appStage,
     appOrigin,
     allowedOrigin,
+    radarEnabled: env.RADAR_ENABLED === "true",
     autonomousExecutionEnabled,
     allowPreBootstrapShell,
     qaAllowlist,

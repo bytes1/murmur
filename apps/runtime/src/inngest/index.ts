@@ -22,6 +22,7 @@ import {
   type OracleLifecycleStepTools,
   type OracleSnapshot,
 } from "./oracle-lifecycle";
+import { createRadarFunction } from "./radar-cycle";
 import { createTradingCycleFunction } from "./trading-cycle";
 import { createTrustRefreshFunction } from "./trust-refresh";
 import { withInngestContext, resolveMurmurRepoRoot, type InngestRuntimeContext } from "./context";
@@ -65,6 +66,7 @@ export function createMurmurInngestFunctions(
     createActiveMarketWatchdogFunction(deps),
     createOracleLifecycleFunction(deps),
     createOracleSweepFunction(deps),
+    createRadarFunction(deps),
     createTradingCycleFunction(deps),
     createTrustRefreshFunction(deps),
   ] as const;

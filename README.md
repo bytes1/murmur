@@ -16,6 +16,32 @@
 
 ---
 
+## Long Tail hackathon submission · Murmur Radar
+
+**Built December 15, 2026.** Radar adds a new scheduled scanner, evidence ranking, two independent AI perspectives, and a dashboard at `/radar`. The village, existing trading agents, Solana programs, market creation and oracle infrastructure predate this feature.
+
+Open Radar without a wallet. Select a symbol to compare its seven-day chart with the Bull and Bear assessments. Expand the score to inspect the source, time and response digests. Select BTC, ETH or SOL to check for related open markets. An empty list means there is no eligible market in the current stage.
+
+| Ranked assets and AI perspectives | SOL evidence and devnet market |
+| --- | --- |
+| [![Radar dashboard with Bull and Bear reviews](docs/radar/radar-overview.png)](docs/radar/radar-overview.png) | [![SOL score breakdown with devnet market](docs/radar/radar-evidence.png)](docs/radar/radar-evidence.png) |
+
+### How CoinGecko API is used
+
+[Data provided by CoinGecko](https://www.coingecko.com/en/api). Every 15 minutes the server requests [market data](https://docs.coingecko.com/reference/coins-markets) for ten assets with seven-day sparklines and [trending searches](https://docs.coingecko.com/reference/trending-search). Each scan consumes two Demo calls, up to 5,952 scheduled calls per 31 days per active deployment. Visitors read a shared Neon snapshot through `GET /api/radar`. Missing or stale prices are excluded at scan time. The UI flags old snapshots and upstream failures.
+
+The score prioritizes research. Absolute daily change contributes up to 30 points at 8%, daily volume divided by market cap up to 30 at 20%, and hourly log-return dispersion up to 25 at 2%. Trending ranks 1–15 earn 15–1 points. The total is rounded. At most three assets scoring 60 or more go to the configured AI route. Separate Bull and Bear requests choose evidence, stance and a follow-up check. Code renders the selected observations and neutralizes unsupported directions. Unavailable analyses are labeled. No model can submit a transaction.
+
+### How Solana is used
+
+Radar matches published, funded, open devnet markets using the exact asset and source in their frozen resolution rules. The dashboard links to the actual PREDICT market address and Murmur trade ticket. Indexed YES/NO observations show their own timestamp. Coinbase or Pyth still determines settlement under the original rules. Radar has no signing capability and does not create markets, spend x402 funds or change permissions.
+
+### Run Radar
+
+1. Complete the repository setup below. Use the appropriate Neon development branch for local work. Add `COINGECKO_API_KEY` and `RADAR_ENABLED=true` to the ignored root `.env.local` or the deployment's server environment. Use a [Demo key](https://www.coingecko.com/en/api/pricing). Configure the existing trading AI route for reviews.
+2. Run `pnpm dev:web` and connect Inngest to `/api/inngest`. For Vercel, configure the same server variables and sync the deployment. Check that `murmur-radar-cycle` is registered. The scheduled function follows existing boot, stage and scheduled execution permissions. A disabled or unauthorized runner cannot populate a new snapshot. Do not enable unrelated market execution to preview Radar.
+3. Open `/radar` or `/radar?asset=solana`. Check `/api/radar` for scan status. Browsing never triggers a scan. Run `pnpm exec vitest run tests/radar.test.ts` for offline coverage without API keys.
+
 ## What is Murmur?
 
 **Murmur** is an open, interactive prediction-market village where **12 specialized AI citizens** discover real-world events, verify evidence, launch and fund binary YES/NO markets, trade alongside human wallets, and settle outcomes transparently on-chain.
