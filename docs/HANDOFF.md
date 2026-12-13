@@ -579,3 +579,9 @@ Part 15 can expose Murmur's verified paid service to independently deployed exte
 - Sync `/api/inngest` and verify `murmur-radar-cycle` every 15 minutes. Each slot claims one stage-specific ActivityEvent ID before network calls. Wait until the next slot after a failed attempt. Check `/api/radar` and `/radar?asset=solana`. Reads never invoke CoinGecko or AI. Use one enabled deployment per key to control usage.
 - Windows Node 25 required `--use-system-ca` for the manual CoinGecko probe. Do not disable TLS validation. For Turbopack junction permission errors, run `pnpm --filter @murmur/web build` outside the sandbox. No config change was needed. `node scripts/check-client-bundle.mjs` passed (38 chunks).
 - A QA scan saved 10 real assets and four perspectives, with three eligible markets returned by the read service. The scoring metric is 24h turnover, not volume growth. Source digests cover the original response bytes. Market timestamps and rule providers remain independent of Radar.
+
+### CoinGecko market creation
+
+- Enable `RADAR_MARKET_CREATION=true` and `RADAR_ENABLED=true` on the server. The first is enabled locally only. Neither grants execution permissions. No new cron, secret, migration or program deployment is needed.
+- The three-hour crypto cycle reads the most recent stage-specific Radar outcome after capacity checks. A valid score of at least 60 changes candidate priority. The chosen scan ID and hashes survive retries in the task result and appear on the publication activity. The UI attributes only markets with matching publication evidence. Existing events and frozen oracle rules remain unchanged.
+- Live QA had full capacity and no supported priority asset. Verify the next authorized qualifying slot via `workflow.published` and the associated market on `/radar`. Leave payments, budget, trust checks, capacity and oracle protections enabled. No new live transaction was submitted during verification.

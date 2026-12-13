@@ -34,7 +34,13 @@ The score prioritizes research. Absolute daily change contributes up to 30 point
 
 ### How Solana is used
 
-Radar matches published, funded, open devnet markets using the exact asset and source in their frozen resolution rules. The dashboard links to the actual PREDICT market address and Murmur trade ticket. Indexed YES/NO observations show their own timestamp. Coinbase or Pyth still determines settlement under the original rules. Radar has no signing capability and does not create markets, spend x402 funds or change permissions.
+Radar matches published, funded, open devnet markets using the exact asset and source in their frozen resolution rules. The dashboard links to the actual PREDICT market address and Murmur trade ticket. Indexed YES/NO observations show their own timestamp. Coinbase or Pyth still determines settlement under the original rules.
+
+### CoinGecko-powered market creation
+
+Set `RADAR_MARKET_CREATION=true` alongside `RADAR_ENABLED=true` on the server to let Echo prioritize BTC, ETH and SOL in the regular three-hour crypto cycle. This optional switch grants no signing or spending permission. The dashboard shows which assets meet the priority threshold. A published market shows **Selected by Radar** only when its publication record links it to a specific qualifying scan.
+
+Echo checks the latest scan for the current stage, recomputes scores, and ranks fresh scores of 60 or higher first. Unsupported assets stay research-only. A failed scan, data older than 30 minutes, or no qualifying asset leaves ordinary discovery in place. Ties retain the original order. Echo still needs a valid Coinbase or Pyth event, which supplies the exact threshold and observation time. The normal duplicate, payment, trust, capacity, budget, funding and oracle checks apply. This uses the existing market slot with no extra CoinGecko calls. Operator requests, village suggestions and the coverage watchdog keep their own selection logic.
 
 ### Run Radar
 

@@ -150,9 +150,22 @@ export function RadarDashboard({ initial }: { initial?: string }) {
           {s && <div className="min-w-0 space-y-4">
             <Detail asset={s} snapshot={snapshot} stale={stale}/>
             <section className={panel}><h2 className="font-semibold">Solana devnet markets</h2>
+              {data?.snapshot && data.creation && ["BTC", "ETH", "SOL"].includes(s.symbol) &&
+                <p className="my-2 rounded-lg bg-muted/50 p-3 text-sm">
+                  {stale ? "Waiting for fresh data before ranking new markets." :
+                    data.prioritySymbols.some(symbol => symbol === s.symbol)
+                      ? "Priority candidate for the next crypto cycle. Capacity, research and approval checks still apply."
+                      : "Standard discovery order. Radar gives priority to verified scores of 60 or higher."}
+                </p>}
               {!markets.length && <p className="mt-2 text-sm text-muted-foreground">Research only. No open market for {s.symbol}.</p>}
               {markets.map(m => <div key={m.id} className="mt-3 space-y-2 border-t pt-3 text-sm">
                 <Link href={"/market/" + encodeURIComponent(m.id)} className="font-medium text-primary">{m.title} ↗</Link>
+                {m.radar && <details className="rounded-lg border bg-muted/40 p-3 text-xs">
+                  <summary className="cursor-pointer font-medium">Selected by Radar · {m.radar.score}/100 · {time(m.radar.scannedAt)}</summary>
+                  <p className="mt-2">CoinGecko informed the asset choice. The market’s original rules determine settlement.</p>
+                  <p className="mt-2 break-all font-mono">Market SHA-256 · {m.radar.marketHash}</p>
+                  <p className="break-all font-mono">Trending SHA-256 · {m.radar.trendingHash}</p>
+                </details>}
                 <p>{Number(m.liquidity) / 1e6} mUSDC · Closes {time(m.closes)}</p>
                 {m.captured && m.yes !== null && m.no !== null && <p>YES {m.yes / 100}% · NO {m.no / 100}% · {time(m.captured)}</p>}
                 <a href={explorer("address/" + m.address)} className="underline">View on Solana Explorer</a>

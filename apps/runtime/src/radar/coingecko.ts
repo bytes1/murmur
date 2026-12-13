@@ -21,6 +21,10 @@ export function scoreCoin(input: unknown, trends: string[], now: number) {
   const parsed = coinSchema.safeParse(input);
   if (!parsed.success) return null;
   const coin = parsed.data;
+  return scoreObservation(coin, trends.indexOf(coin.id) + 1, now);
+}
+
+export function scoreObservation(coin: z.infer<typeof coinSchema>, rank: number, now: number) {
   const symbol = assets[coin.id as keyof typeof assets];
   const age = now - Date.parse(coin.last_updated);
   if (typeof symbol !== "string" || symbol !== coin.symbol.toUpperCase() || age > freshness || age < -60_000) return null;
@@ -29,7 +33,6 @@ export function scoreCoin(input: unknown, trends: string[], now: number) {
   const mean = returns.reduce((a, b) => a + b, 0) / returns.length;
   const volatility = 100 * Math.sqrt(returns.reduce((sum, n) => sum + (n - mean) ** 2, 0) / returns.length);
   const turnover = 100 * coin.total_volume / coin.market_cap;
-  const rank = trends.indexOf(coin.id) + 1;
   const change = coin.price_change_percentage_24h;
   if (![volatility, turnover].every(Number.isFinite)) return null;
   // Full points at 8% absolute movement, 20% turnover, 2% hourly dispersion.

@@ -2,6 +2,7 @@ import type { AppStage } from "@murmur/core";
 import type { MurmurDatabase } from "@murmur/database";
 import { z } from "zod";
 import { publicMarketWhere } from "./human-trading";
+import { marketPriorities, selectionSchema } from "../radar/market-selection";
 import type { analyze } from "../radar/analysis";
 import type { scan } from "../radar/coingecko";
 
@@ -10,10 +11,10 @@ type Snapshot = Awaited<ReturnType<typeof scan>> & { reviews: Awaited<ReturnType
 const rule = z.object({ type: z.literal("PRICE_THRESHOLD"), category: z.literal("crypto"),
   provider: z.enum(["coinbase-exchange", "pyth-hermes"]), subject: z.enum(["BTC/USD", "ETH/USD", "SOL/USD"]) });
 
-export async function readRadar(db: MurmurDatabase, stage: AppStage, enabled: boolean) {
+export async function readRadar(db: MurmurDatabase, stage: AppStage, enabled: boolean, creation = false) {
   if (!enabled) return { status: "disabled", snapshot: null, markets: [] } as const;
   const latest = await db.prisma.activityEvent.findFirst({
-    where: { type: "radar.scan_completed", stage }, orderBy: { sequence: "desc" }, select: { payloadJson: true, sequence: true },
+    where: { type: "radar.scan_completed", stage }, orderBy: { sequence: "desc" }, select: { payloadJson: true, sequence: true, eventId: true },
   });
   const failed = await db.prisma.activityEvent.findFirst({
     where: { type: "radar.scan_failed", stage, ...(latest && { sequence: { gt: latest.sequence } }) },
@@ -29,15 +30,28 @@ export async function readRadar(db: MurmurDatabase, stage: AppStage, enabled: bo
       proposal: { select: { resolutionRulesJson: true } },
       priceSnapshots: { take: 1, orderBy: { capturedAtUtc: "desc" }, select: { yesPriceBps: true, noPriceBps: true, capturedAtUtc: true } } },
   });
+  const publications = rows.length ? await db.prisma.activityEvent.findMany({
+    where: { type: "workflow.published", stage, marketId: { in: rows.map(row => row.id) } },
+    select: { marketId: true, payloadJson: true },
+  }) : [];
+  const selections = new Map(publications.flatMap(p => {
+    const parsed = z.object({ radar: selectionSchema }).safeParse(p.payloadJson);
+    return parsed.success ? [[p.marketId, parsed.data.radar] as const] : [];
+  }));
   const markets = rows.flatMap(row => {
     const rules = rule.safeParse(row.proposal.resolutionRulesJson);
     if (!rules.success || !/^[1-9]\d*$/.test(row.liquidityMicro)) return [];
     const price = row.priceSnapshots[0];
+    const selection = selections.get(row.id);
     return [{ id: row.id, title: row.title, address: row.chainAddress, liquidity: row.liquidityMicro,
+      radar: selection && selection.symbol + "/USD" === rules.data.subject ? selection : null,
       closes: row.tradingEndAtUtc.toISOString(), symbol: rules.data.subject.split("/")[0]!,
       yes: price?.yesPriceBps ?? null, no: price?.noPriceBps ?? null, captured: price?.capturedAtUtc.toISOString() ?? null }];
   });
-  return { status: failed ? "unavailable" : "ok", snapshot, markets } as const;
+  const prioritySymbols = creation && !failed
+    ? Array.from(marketPriorities(latest, Date.now()).values(), p => p.symbol)
+    : [];
+  return { status: failed ? "unavailable" : "ok", snapshot, markets, creation, prioritySymbols } as const;
 }
 
 export type RadarResponse = Awaited<ReturnType<typeof readRadar>>;

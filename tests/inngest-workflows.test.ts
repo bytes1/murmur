@@ -295,6 +295,56 @@ function makeStepTools(opts: {
   return { marketStep, oracleStep, ranSteps, sentEvents, sleeps, waitedEvents };
 }
 
+it("routes a Radar candidate through governed publication once and leaves capacity and QA gates intact", async () => {
+  const now = new Date("2026-12-07T18:05:00.000Z");
+  const { event } = await makeValidCandidateEvent(now.getTime());
+  const sol = { ...event, eventId: event.eventId.replace("BTC", "SOL"), subject: "SOL/USD", sourceIdentifier: "SOL-USD",
+    reference: { ...event.reference, value: "145.25", sourceUrl: event.reference.sourceUrl.replace("BTC", "SOL") },
+    historicalCheck: { ...event.historicalCheck, value: "144.20", sourceUrl: event.historicalCheck.sourceUrl.replace("BTC", "SOL") } };
+  const lookup = vi.fn(async () => ({ eventId: "scan", type: "radar.scan_completed", payloadJson: {
+    scannedAt: now.toISOString(), marketHash: "a".repeat(64), trendingHash: "b".repeat(64),
+    signals: [{ id: "solana", symbol: "SOL", score: 100, price: 145, observed: now.toISOString(),
+      change: 9, volume: 30, marketCap: 100, rank: 1, prices: Array.from({ length: 168 }, (_, i) => i % 2 ? 140 : 150) }],
+  } }));
+  const finance = { authorize: vi.fn(), reserve: vi.fn(), create: vi.fn(async () => "market-sol"),
+    fund: vi.fn(), publish: vi.fn(), reconcile: vi.fn(async () => "clear" as const), releaseUnspent: vi.fn(),
+    checkMarketCapacity: vi.fn<() => Promise<"ACTIVE_MARKET_LIMIT" | null>>().mockResolvedValue(null) };
+  const run = async (store: ReturnType<typeof createFakeStore>, authorized: boolean, enabled = true) => {
+    Object.assign(store.db.prisma.activityEvent, { findFirst: lookup });
+    return executeMarketCycle({
+      eventData: { stage: "qa", category: "crypto", triggerSource: "cron", slotIso: "2026-12-07T18:00:00.000Z" },
+      step: makeStepTools().marketStep, now: () => now,
+      withContext: async (_opts, fn) => fn({
+        env: {}, runtime: { appStage: "qa", autonomousExecutionEnabled: false, radarMarketCreation: enabled },
+        boot: { mode: "verified_ready" },
+        db: store.db, workflowConfig: parseWorkflowConfig({ ENABLE_EVENT_DISCOVERY: "true" }),
+        qaScheduledPublishAllowed: authorized, releaseGates: {}, finance,
+        providers: { exchange: { id: "coinbase-exchange", discoverEvents: async () => [event, sol] } },
+        model: { propose: async (e: typeof event) => ({ question: questionTemplates(e).GT, comparison: "GT",
+          initialProbabilityBps: 5000, liquidityMicro: "50000000", preferredMechanism: "AMM",
+          mechanismReason: "Binary pm-AMM.", confidenceBps: 7500 }) },
+      } as unknown as InngestRuntimeContext),
+    });
+  };
+  finance.checkMarketCapacity.mockResolvedValueOnce("ACTIVE_MARKET_LIMIT");
+  expect((await run(createFakeStore(), true)).status).toBe("CAPACITY_REACHED");
+  expect((await run(createFakeStore(), false, false)).status).toBe("PROPOSAL_READY");
+  expect(lookup).not.toHaveBeenCalled();
+  expect((await run(createFakeStore(), false)).status).toBe("PROPOSAL_READY");
+  expect(finance.create).not.toHaveBeenCalled();
+  const store = createFakeStore();
+  const result = await run(store, true);
+  expect(result).toMatchObject({ status: "PUBLISHED", oracleScheduled: true });
+  expect(store.proposals.get(result.proposalId!)).toMatchObject({
+    resolutionRulesJson: { subject: "SOL/USD", provider: "coinbase-exchange", threshold: "145.25" },
+  });
+  expect([...store.activities.values()].find(a => a.type === "workflow.published")).toMatchObject({
+    marketId: "market-sol", payloadJson: { radar: { score: 100, scanId: "scan", symbol: "SOL" } },
+  });
+  expect((await run(store, true)).duplicate).toBe(true);
+  for (const action of [finance.reserve, finance.create, finance.fund, finance.publish]) expect(action).toHaveBeenCalledTimes(1);
+});
+
 it("only launches the verified candidate selected by the model for an enabled wallet suggestion", async () => {
   const nowDate = new Date("2026-12-07T18:05:00.000Z");
   const { event } = await makeValidCandidateEvent(nowDate.getTime());

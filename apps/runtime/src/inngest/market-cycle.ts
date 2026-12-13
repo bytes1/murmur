@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { cron, NonRetriableError } from "inngest";
 import { z } from "zod";
 import { runAttributedResearch } from "../workflows/research";
+import { prioritize, readMarketPriorities, selectionSchema } from "../radar/market-selection";
 import { CommerceError, SAGE_SERVICE } from "../commerce/config";
 import { linkPaidResearch } from "../commerce/repository";
 import { paidResearchIsFresh } from "../commerce/service";
@@ -58,6 +59,7 @@ const slotProgressSchema = z
     operatorAuthorized: z.boolean().default(false),
     requestedCategory: z.enum(["crypto", "sports", "weather", "politics"]).optional(),
     selectedCategory: z.enum(["crypto", "sports", "weather", "politics"]).optional(),
+    radar: selectionSchema.optional(),
     sourceEventId: z.string().optional(),
     suggestionReply: z.string().max(500).optional(),
     research: z
@@ -161,6 +163,8 @@ async function updateSlotRecord(
             marketId: opts.marketId ?? progress.marketId ?? null,
             status,
             reason: opts.reason ?? null,
+            ...(progress.radar && (activityType === "event.discovered" || activityType === "workflow.published")
+              ? { radar: progress.radar } : {}),
             ...(activityType === "research.completed" && progress.research ? { model: progress.research.model } : {}),
           },
         },
@@ -398,6 +402,14 @@ export async function executeMarketCycle(params: {
         let orderedCandidates = categoryOrder.flatMap((cat) =>
           ranked.filter(({ candidate }) => candidate.category === cat).map(({ candidate }) => candidate),
         );
+        // Only the regular crypto slot can use Radar. No extra jobs, payments or signing paths.
+        const useRadar = requestedCategory === "crypto" && triggerSource === "cron" &&
+          !operatorAuthorized && !claimed.request && !params.coverage &&
+          ctx.runtime.radarMarketCreation === true;
+        const priorities = useRadar
+          ? await readMarketPriorities(ctx.db, claimed.stage, current.getTime())
+          : null;
+        if (priorities?.size) orderedCandidates = prioritize(orderedCandidates, priorities);
         const findStoredEvent = (event: { providerId: string; eventId: string }) => ctx.db.prisma.sourceEvent.findUnique({
           where: { providerId_externalEventId: { providerId: event.providerId, externalEventId: event.eventId } },
         });
@@ -500,8 +512,10 @@ export async function executeMarketCycle(params: {
           });
           if (priorProposal) continue;
 
+          const radar = priorities?.get(event.subject);
           const nextProgress: SlotProgress = {
             ...progress,
+            ...(radar ? { radar } : {}),
             selectedCategory: event.category,
             sourceEventId: stored.id,
             observationAtUtc: event.observationTimestampUtc,

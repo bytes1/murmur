@@ -362,7 +362,7 @@ export function createRuntimeApp(params: {
     });
   });
 
-  app.get("/api/radar", async (c) => c.json(await readRadar(db, config.appStage, !!config.radarEnabled)));
+  app.get("/api/radar", async (c) => c.json(await readRadar(db, config.appStage, !!config.radarEnabled, config.radarMarketCreation)));
 
   app.get("/api/markets", async (c) => {
     const category = c.req.query("category")?.trim().toLowerCase();

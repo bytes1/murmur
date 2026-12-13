@@ -3,6 +3,7 @@ import { scan, scoreCoin } from "../apps/runtime/src/radar/coingecko";
 import { interpret, analyze } from "../apps/runtime/src/radar/analysis";
 import { runRadar } from "../apps/runtime/src/inngest/radar-cycle";
 import { readRadar } from "../apps/runtime/src/api/radar";
+import { marketPriorities, prioritize, readMarketPriorities } from "../apps/runtime/src/radar/market-selection";
 import type { InngestRuntimeContext } from "../apps/runtime/src/inngest/context";
 
 const now = Date.parse("2026-12-15T00:00:00Z");
@@ -10,6 +11,33 @@ const coin = { id: "solana", symbol: "sol", current_price: 110, market_cap: 1000
   total_volume: 250, price_change_percentage_24h: 10, last_updated: new Date(now).toISOString(),
   sparkline_in_7d: { price: Array.from({ length: 168 }, (_, i) => i % 2 ? 110 : 90) } };
 const signal = scoreCoin(coin, ["solana"], now)!;
+const snapshot = { eventId: "radar-qa-test", payloadJson: { marketHash: "1".repeat(64),
+  trendingHash: "2".repeat(64), scannedAt: new Date(now).toISOString(), signals: [signal] } };
+
+describe("CoinGecko market selection", () => {
+  it("prioritizes fresh verified signals without inventing events or reordering ties", () => {
+    const priorities = marketPriorities(snapshot, now);
+    const candidates = ["BTC/USD", "ETH/USD", "SOL/USD"].map(subject => ({ subject }));
+    expect(prioritize(candidates, priorities)).toEqual([candidates[2], candidates[0], candidates[1]]);
+    expect(prioritize(candidates.slice(0, 2), priorities)).toEqual(candidates.slice(0, 2));
+    expect(prioritize(candidates, new Map())).toEqual(candidates);
+  });
+  it("ignores missing, stale, forged, ineligible and unsupported signals", () => {
+    expect(marketPriorities(null, now).size).toBe(0);
+    expect(marketPriorities(snapshot, now + 1800001).size).toBe(0);
+    for (const patch of [{ score: 99 }, { score: 59 }, { symbol: "BTC" }, { observed: "2026-12-14T20:00:00Z" },
+      { symbol: "BONK", id: "bonk" }, { rank: -1 }]) {
+      expect(marketPriorities({ ...snapshot, payloadJson: { ...snapshot.payloadJson,
+        signals: [{ ...signal, ...patch }] } }, now).size).toBe(0);
+    }
+  });
+  it("uses the latest outcome in the active stage, including failed scans", async () => {
+    const findFirst = vi.fn().mockResolvedValue({ type: "radar.scan_failed", ...snapshot });
+    const db = { prisma: { activityEvent: { findFirst } } } as unknown as InngestRuntimeContext["db"];
+    expect((await readMarketPriorities(db, "qa", now)).size).toBe(0);
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ stage: "qa" }) }));
+  });
+});
 
 describe("Radar Demo data", () => {
   it("uses just two fixed-host calls with a header, regardless of the number of assets", async () => {
@@ -71,11 +99,17 @@ describe("Radar workflow and read model", () => {
         type: "PRICE_THRESHOLD", category: "crypto", provider: "coinbase-exchange", subject } } });
     const findMany = vi.fn(async () => [row("SOL/USD"), row("BTC/USD", "0"), row("BONK/USD")]);
     const findFirst = vi.fn().mockResolvedValueOnce({ sequence: 1n, payloadJson: { signals: [signal] } }).mockResolvedValueOnce(null);
-    const db = { prisma: { market: { findMany }, activityEvent: { findFirst } } } as unknown as InngestRuntimeContext["db"];
+    const publications = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([{
+      marketId: "m", payloadJson: { radar: marketPriorities(snapshot, now).get("SOL/USD") },
+    }]);
+    const db = { prisma: { market: { findMany }, activityEvent: { findFirst, findMany: publications } } } as unknown as InngestRuntimeContext["db"];
     expect((await readRadar(db, "qa", false)).status).toBe("disabled");
     expect(findFirst).not.toHaveBeenCalled();
     const result = await readRadar(db, "qa", true);
     expect(result.markets.map(m => m.symbol)).toEqual(["SOL"]);
+    expect(result.markets[0]?.radar).toBeNull();
+    findFirst.mockResolvedValueOnce({ sequence: 1n, payloadJson: snapshot.payloadJson }).mockResolvedValueOnce(null);
+    expect((await readRadar(db, "qa", true)).markets[0]?.radar).toMatchObject({ score: 100, symbol: "SOL" });
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
       stage: "qa", onchainStatus: "OPEN", isSmokeTest: false, publishedAt: { not: null }, tradingEndAtUtc: { gt: expect.any(Date) },
     }) }));
