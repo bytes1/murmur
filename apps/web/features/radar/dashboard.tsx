@@ -5,12 +5,12 @@ import { useState } from "react";
 import { ArrowUpRight, Radar, TrendingDown, TrendingUp } from "lucide-react";
 import type { RadarResponse } from "@murmur/runtime/radar-types";
 import { explorer, useTradingClock, useTradingQuery } from "@/features/trading/market-data";
+import { AskSage, Debate } from "./intelligence";
+import { price as usd, change as pct } from "./questions";
 
 type Snapshot = NonNullable<RadarResponse["snapshot"]>;
 type Asset = Snapshot["signals"][number];
-const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumSignificantDigits: 6 });
 const compact = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", notation: "compact" });
-const pct = (n: number) => (n > 0 ? "+" : "") + n.toFixed(2) + "%";
 const tint = (n: number) => n >= 0 ? "text-trading-yes" : "text-trading-no";
 const time = (value: string) => new Date(value).toLocaleString();
 const panel = "rounded-2xl border bg-card p-4 sm:p-5";
@@ -90,6 +90,7 @@ function Detail({ asset: s, snapshot, stale }: { asset: Asset; snapshot: Snapsho
         </div>;
       })}
     </section>
+    <Debate asset={s} snapshot={snapshot} stale={stale}/>
     <details className={panel}>
       <summary className="cursor-pointer text-sm font-semibold">Score breakdown and source evidence · {s.score}/100</summary>
       <div className="mt-4 space-y-3 text-sm">
@@ -131,6 +132,8 @@ export function RadarDashboard({ initial }: { initial?: string }) {
       <>
         {stale && <p role="alert" className="rounded-xl border border-trading-warn p-3 text-sm">Showing saved observations. A fresh scan is unavailable.</p>}
         <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
+          <div className="min-w-0 space-y-4">
+          {s && <AskSage key={s.id + snapshot.scannedAt} asset={s} snapshot={snapshot} stale={stale}/>}
           <section className="min-w-0 overflow-hidden rounded-2xl border bg-card">
             <div className="flex flex-wrap gap-1 border-b p-3">
               {["All","Trending","Solana","Score ≥ 60"].map(f => <button key={f} aria-pressed={f === filter}
@@ -141,12 +144,15 @@ export function RadarDashboard({ initial }: { initial?: string }) {
             </div>
             {rows.map(r => <button key={r.id} aria-pressed={r === s} onClick={() => choose(r.id)}
               className="grid w-full grid-cols-[1fr_1.5fr_1fr_3rem] items-center border-t px-4 py-3 text-right text-xs hover:bg-muted aria-pressed:bg-primary/10 sm:text-sm">
-              <span className="space-y-1 text-left font-bold">{r.symbol}<Trace prices={r.prices}/></span>
+              <span className="space-y-1 text-left font-bold">{r.symbol}
+                {snapshot.debates?.some(d => d.id === r.id) && <span className="block text-[10px] font-medium text-primary">Debate</span>}
+                <Trace prices={r.prices}/></span>
               <span>{usd(r.price)}</span><span className={tint(r.change)}>{pct(r.change)}</span>
               <strong className="text-primary">{r.score}</strong>
             </button>)}
             {!s && <p className="p-5 text-sm">No tracked assets match this filter.</p>}
           </section>
+          </div>
           {s && <div className="min-w-0 space-y-4">
             <Detail asset={s} snapshot={snapshot} stale={stale}/>
             <section className={panel}><h2 className="font-semibold">Solana devnet markets</h2>

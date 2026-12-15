@@ -9,6 +9,7 @@ import { matchesObservationSource } from "../apps/runtime/src/external/submissio
 import { createVerificationChallengeService } from "../apps/runtime/src/agents/challenges";
 import { parseWorkflowConfig } from "../apps/runtime/src/workflows/config";
 import * as villageConversation from "../apps/runtime/src/workflows/village-conversation";
+import * as sage from "../apps/runtime/src/radar/sage";
 import { createMurmurClient, createSigner } from "../examples/external-agent/client.mjs";
 
 const origin = "https://agent-runtime.murmur.dev";
@@ -106,13 +107,13 @@ async function fixture(options: { enabled?: boolean; approved?: boolean; stage?:
     marketProposal: { findFirst: async () => null },
     market: { findFirst: async () => ({ rulesHash: hash(rules), observationAtUtc: new Date(past), proposal: { canonicalRulesText: rules } }),
       findMany: async () => [] },
-    activityEvent: { create: async ({ data }: any) => { activity.push(data); },
+    activityEvent: { findFirst: async () => null, create: async ({ data }: any) => { activity.push(data); },
       upsert: async ({ create }: any) => { activity.push(create); } },
   };
   const registry = { lookup: vi.fn(async () => ({ registered: { ...anchor, status: isRevoked ? "Revoked" : "Active" },
     linked: anchor, bindingOwner: owner, blockHash: key, blockHeight: 1 })) };
   const make = (apiOrigin = origin) => createExternalApi({
-    db: { prisma } as any, runtime: { appOrigin: apiOrigin, appStage: options.stage ?? "qa" } as any,
+    db: { prisma } as any, runtime: { appOrigin: apiOrigin, appStage: options.stage ?? "qa", radarEnabled: options.village } as any,
     workflow: parseWorkflowConfig(options.village ? { ENABLE_EVENT_DISCOVERY: "true", GOOGLE_GENERATIVE_AI_API_KEY: "fixture" } : {}),
     registry: registry as any, readCard: async () => rawCard, bootLocked: () => false,
     queueVillageSuggestion,
@@ -135,6 +136,23 @@ function proofHeaders(record: { nonce: string; canonicalMessage: string }, reque
 afterEach(() => vi.useRealTimers());
 
 describe("external agent access", () => {
+  it("binds custom Radar questions to signed messages and never queues a market", async () => {
+    const endpoint = "/api/v1/village/conversations";
+    const { app, signed, activity, tasks, queueVillageSuggestion } = await fixture({ village: true });
+    const body = { kind: "radar", asset: "solana", scannedAt: new Date().toISOString(), message: "Compare SOL against ETH" };
+    const answer = vi.spyOn(sage, "askSage").mockResolvedValue({ reply: "Cached comparison", model: "fixture/sage" });
+    try {
+      expect((await app.request(origin + endpoint, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body) })).status).toBe(401);
+      await expect(signed("village.conversation.v1", endpoint, { ...body, price: 100 })).rejects.toThrow("400");
+      const id = randomUUID();
+      expect(await signed("village.conversation.v1", endpoint, body, id)).toMatchObject({ reply: "Cached comparison" });
+      expect(tasks.get(id)).toMatchObject({ agentId: "sage", status: "COMPLETED" });
+      expect(JSON.stringify([activity, tasks.get(id)])).not.toContain(body.message);
+      expect(queueVillageSuggestion).not.toHaveBeenCalled();
+      expect(answer).toHaveBeenCalledTimes(1);
+    } finally { answer.mockRestore(); }
+  });
   it("authenticates village chat and queues a signed market idea without granting execution privileges", async () => {
     const endpoint = "/api/v1/village/conversations";
     const { app, client, signed, activity, tasks, queueVillageSuggestion } = await fixture({ village: true });

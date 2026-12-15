@@ -7,6 +7,9 @@ import { PREDICT_DEVNET_CONFIG } from "@murmur/solana/client";
 import { z } from "zod";
 import { parseWalletPublicKey } from "../agents/challenges";
 import { publicMarketWhere } from "../api/human-trading";
+import { readRadar } from "../api/radar";
+import { askSage } from "../radar/sage";
+import { workflowLanguageModel } from "../workflows/research";
 import type { RuntimeConfig } from "../config";
 import type { WorkflowConfig } from "../workflows/config";
 import { PolicyRejection } from "../workflows/proposals";
@@ -18,6 +21,8 @@ import { createExternalSubmissions, externalEvidence, externalProposal } from ".
 const profileInput = z.object({ registryTokenId: tokenId, cardUri: z.string().url().max(512) }).strict();
 const villageChatJob = "murmur.village.agent-chat";
 const villageConversationInput = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("radar"), asset: identifier, scannedAt: z.string().datetime(),
+    message: z.string().trim().min(1).max(500) }).strict(),
   z.object({ kind: z.literal("chat"), agentId: identifier, message: z.string().trim().min(1).max(500),
     history: z.array(z.object({ user: z.string().max(500), reply: z.string().max(780) }).strict()).max(3).default([]) }).strict(),
   z.object({ kind: z.literal("suggestion"), category: villageCategorySchema, message: z.string().trim().min(4).max(500) }).strict(),
@@ -252,7 +257,8 @@ export function createExternalApi(deps: {
     const { body, proof } = await signed(c, "village.conversation.v1", villageConversationInput);
     const suggestion = body.kind === "suggestion";
     if (suggestion && !suggestionsAllowed()) throw new TrustFault("VILLAGE_SUGGESTIONS_DISABLED");
-    const agentId = body.kind === "chat" ? body.agentId : "atlas";
+    if (body.kind === "radar" && !runtime.radarEnabled) throw new TrustFault("RADAR_DISABLED");
+    const agentId = body.kind === "chat" ? body.agentId : body.kind === "radar" ? "sage" : "atlas";
     if (!ALL_MURMUR_CITIZENS.some((agent) => agent.id === agentId)) return c.notFound();
     const jobName = suggestion ? VILLAGE_SUGGESTION_JOB : villageChatJob;
     const walletPrefix = `${jobName}:${proof.wallet}:`;
@@ -290,7 +296,10 @@ export function createExternalApi(deps: {
     });
     try {
       await activity("started", "STARTED");
-      const answer = await answerVillageChat(deps.workflow, agentId, body.message, body.history ?? []);
+      const answer = body.kind === "radar"
+        ? await askSage(await readRadar(deps.db, stage, !!runtime.radarEnabled, runtime.radarMarketCreation),
+            body, workflowLanguageModel(deps.workflow, "sage"))
+        : await answerVillageChat(deps.workflow, agentId, body.message, body.history ?? []);
       await activity("completed", "COMPLETED", answer.model);
       await prisma.agentTask.update({ where: { id: proof.requestId }, data: { status: "COMPLETED", completedAt: new Date() } });
       return c.json(answer);

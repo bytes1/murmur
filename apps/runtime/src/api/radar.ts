@@ -5,8 +5,9 @@ import { publicMarketWhere } from "./human-trading";
 import { marketPriorities, selectionSchema } from "../radar/market-selection";
 import type { analyze } from "../radar/analysis";
 import type { scan } from "../radar/coingecko";
+import { debateSchema, matchesSnapshot } from "../radar/debate";
 
-type Snapshot = Awaited<ReturnType<typeof scan>> & { reviews: Awaited<ReturnType<typeof analyze>> };
+export type Snapshot = Awaited<ReturnType<typeof scan>> & { reviews: Awaited<ReturnType<typeof analyze>> };
 
 const rule = z.object({ type: z.literal("PRICE_THRESHOLD"), category: z.literal("crypto"),
   provider: z.enum(["coinbase-exchange", "pyth-hermes"]), subject: z.enum(["BTC/USD", "ETH/USD", "SOL/USD"]) });
@@ -30,10 +31,17 @@ export async function readRadar(db: MurmurDatabase, stage: AppStage, enabled: bo
       proposal: { select: { resolutionRulesJson: true } },
       priceSnapshots: { take: 1, orderBy: { capturedAtUtc: "desc" }, select: { yesPriceBps: true, noPriceBps: true, capturedAtUtc: true } } },
   });
-  const publications = rows.length ? await db.prisma.activityEvent.findMany({
-    where: { type: "workflow.published", stage, marketId: { in: rows.map(row => row.id) } },
-    select: { marketId: true, payloadJson: true },
-  }) : [];
+  const publications = await db.prisma.activityEvent.findMany({
+    where: { stage, OR: [
+      { type: "workflow.published", marketId: { in: rows.map(row => row.id) } },
+      { type: "radar.debate_completed", eventId: latest.eventId + "-debate" },
+    ] },
+    select: { type: true, marketId: true, payloadJson: true },
+  });
+  const discussion = z.object({ scanId: z.string(), debates: z.array(debateSchema).max(3) })
+    .safeParse(publications.find(p => p.type === "radar.debate_completed")?.payloadJson);
+  const debates = discussion.success && discussion.data.scanId === latest.eventId
+    ? discussion.data.debates.filter(d => matchesSnapshot(d, snapshot.signals)) : [];
   const selections = new Map(publications.flatMap(p => {
     const parsed = z.object({ radar: selectionSchema }).safeParse(p.payloadJson);
     return parsed.success ? [[p.marketId, parsed.data.radar] as const] : [];
@@ -51,7 +59,7 @@ export async function readRadar(db: MurmurDatabase, stage: AppStage, enabled: bo
   const prioritySymbols = creation && !failed
     ? Array.from(marketPriorities(latest, Date.now()).values(), p => p.symbol)
     : [];
-  return { status: failed ? "unavailable" : "ok", snapshot, markets, creation, prioritySymbols } as const;
+  return { status: failed ? "unavailable" : "ok", snapshot: { ...snapshot, debates }, markets, creation, prioritySymbols } as const;
 }
 
 export type RadarResponse = Awaited<ReturnType<typeof readRadar>>;

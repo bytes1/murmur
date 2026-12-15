@@ -32,6 +32,16 @@ Open Radar without a wallet. Select a symbol to compare its seven-day chart with
 
 The score prioritizes research. Absolute daily change contributes up to 30 points at 8%, daily volume divided by market cap up to 30 at 20%, and hourly log-return dispersion up to 25 at 2%. Trending ranks 1–15 earn 15–1 points. The total is rounded. At most three assets scoring 60 or more go to the configured AI route. Separate Bull and Bear requests choose evidence, stance and a follow-up check. Code renders the selected observations and neutralizes unsupported directions. Unavailable analyses are labeled. No model can submit a transaction.
 
+### Agent Debate and Ask Sage
+
+On `/radar`, select an asset marked **Debate**. Bull and Bear answer the opposing opening review independently. Sage then weighs both replies. Murmur displays the cited measure from the same saved scan and hides discussions that fail validation. Interpretations can be wrong. Inspect the chart and evidence before relying on them.
+
+**Ask Sage** explains scores, ranks returns and volatility, and compares two assets without a wallet or network request. These quick answers are calculations over the loaded snapshot. Archived scans remain available for historical comparisons.
+
+For a custom AI question in QA, connect a message-signing Solana devnet wallet and sign the question through the existing Village challenge flow. Try “Compare SOL and ETH momentum.” The server reads the same scan, rejects changed or stale data and attaches numerical citations. Questions share Village chat limits and are sent to the configured Sage model. No wallet transaction or market proposal is created. Avoid sharing sensitive information.
+
+Both features reuse saved CoinGecko data and add **zero CoinGecko calls**. A qualifying scan can add two batched model calls for replies and one for Sage. Custom questions use the existing model route and can consume separate AI quota.
+
 ### How Solana is used
 
 Radar matches published, funded, open devnet markets using the exact asset and source in their frozen resolution rules. The dashboard links to the actual PREDICT market address and Murmur trade ticket. Indexed YES/NO observations show their own timestamp. Coinbase or Pyth still determines settlement under the original rules.

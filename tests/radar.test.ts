@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { scan, scoreCoin } from "../apps/runtime/src/radar/coingecko";
 import { interpret, analyze } from "../apps/runtime/src/radar/analysis";
+import { debate, debateSchema, matchesSnapshot, observations } from "../apps/runtime/src/radar/debate";
+import { groundAnswer, askSage } from "../apps/runtime/src/radar/sage";
+import { compare, leader, summarize } from "../apps/web/features/radar/questions";
+import { runDebate } from "../apps/runtime/src/inngest/radar-cycle";
 import { runRadar } from "../apps/runtime/src/inngest/radar-cycle";
 import { readRadar } from "../apps/runtime/src/api/radar";
 import { marketPriorities, prioritize, readMarketPriorities } from "../apps/runtime/src/radar/market-selection";
@@ -40,6 +44,39 @@ describe("CoinGecko market selection", () => {
 });
 
 describe("Radar Demo data", () => {
+  it("renders only cited cached values, rejecting invented figures and unsupported symbols", () => {
+    const facts = [observations(signal)];
+    const raw = { explanation: "Daily momentum is positive.", citations: [{ symbol: "SOL", metric: "change24hPct" }] };
+    expect(groundAnswer(raw, facts)).toContain("SOL 24h change 10.00%");
+    expect(() => groundAnswer({ ...raw, explanation: "Price reached $1000" }, facts)).toThrow();
+    expect(() => groundAnswer(raw, [])).toThrow();
+    expect(groundAnswer({ ...raw, explanation: "It moved nine percent." }, facts)).not.toContain("nine");
+    expect(groundAnswer({ ...raw, citations: [] }, facts)).toContain("does not answer");
+  });
+  it("answers snapshot questions locally without provider requests or mutation", () => {
+    const eth = { ...signal, symbol: "ETH" as const, change: 3 };
+    const list = [eth, signal];
+    expect(leader(list, "change")).toContain("SOL");
+    expect(list[0]).toBe(eth);
+    expect(compare(signal, eth)).toContain("7.00 percentage points");
+    expect(summarize(signal)).toContain("100/100");
+  });
+  it("rejects old or mismatched custom questions before inference", async () => {
+    const data = { status: "ok", snapshot: snapshot.payloadJson } as unknown as Parameters<typeof askSage>[0];
+    const input = { message: "Which symbol?", asset: signal.id, scannedAt: snapshot.payloadJson.scannedAt };
+    await expect(askSage(data, input, {} as never, now + 1800001)).rejects.toThrow("SCAN_UNAVAILABLE");
+    await expect(askSage(data, { ...input, scannedAt: "different" }, {} as never, now)).rejects.toThrow("SCAN_UNAVAILABLE");
+  });
+  it("requires both opening arguments and validates the debate transcript", async () => {
+    expect(await debate([signal], [], {} as never, {} as never, now)).toEqual([]);
+    const turn = { symbol: "SOL", argument: "The daily change is positive.", evidence: "change24hPct" };
+    expect(debateSchema.safeParse({ id: signal.id, bull: turn, bear: turn, sage: turn }).success).toBe(true);
+    expect(debateSchema.safeParse({ id: signal.id, bull: turn, bear: turn, sage: { ...turn, argument: "Buy now at $999" } }).success).toBe(false);
+    const transcript = debateSchema.parse({ id: signal.id, bull: { ...turn, argument: "Price is near the high." }, bear: turn, sage: turn });
+    expect(matchesSnapshot(transcript, [signal])).toBe(true);
+    expect(matchesSnapshot(transcript, [{ ...signal, price: 91 }])).toBe(false);
+    expect(matchesSnapshot(transcript, [{ ...signal, change: -3 }])).toBe(false);
+  });
   it("uses just two fixed-host calls with a header, regardless of the number of assets", async () => {
     const request = vi.fn(async (url: string, opts: RequestInit) => {
       expect(url).toMatch(/^https:\/\/api\.coingecko\.com\/api\/v3\//);
@@ -79,6 +116,19 @@ describe("Radar Demo data", () => {
 describe("Radar workflow and read model", () => {
   const ready = { identityVerified: true, authorityFrozen: true, fundedTradingVerified: true,
     oraclePathsVerified: true, escrowVerified: true, redemptionVerified: true, operatorApproved: true };
+  it("does not repeat a debate or refresh CoinGecko for a superseded or claimed scan", async () => {
+    const findFirst = vi.fn().mockResolvedValue({ ...snapshot, type: "radar.scan_completed" });
+    const createMany = vi.fn(async () => ({ count: 0 }));
+    const ctx = { runtime: { appStage: "qa" }, boot: { ready: true }, releaseGates: ready, qaScheduledPublishAllowed: true,
+      db: { prisma: { activityEvent: { createMany, findFirst } } }, env: { RADAR_ENABLED: "true" } } as unknown as InngestRuntimeContext;
+    const request = vi.spyOn(globalThis, "fetch");
+    try {
+      expect(await runDebate(ctx, "old")).toEqual({ status: "superseded" });
+      expect(await runDebate(ctx, snapshot.eventId)).toEqual({ status: "duplicate" });
+      expect(createMany).toHaveBeenCalledTimes(1);
+      expect(request).not.toHaveBeenCalled();
+    } finally { request.mockRestore(); }
+  });
   it("respects the switch, boot lock, stage authorization and scan claim", async () => {
     const createMany = vi.fn(async () => ({ count: 0 }));
     const ctx = { runtime: { appStage: "qa", autonomousExecutionEnabled: false }, boot: { ready: true },
