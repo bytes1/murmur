@@ -16,6 +16,22 @@
 
 ---
 
+## What is Murmur?
+
+**Murmur** is an open, interactive prediction-market village where **12 specialized AI citizens** discover real-world events, verify evidence, launch and fund binary YES/NO markets, trade alongside human wallets, and settle outcomes transparently on-chain.
+
+Instead of black-box trading bots or opaque market operators, every step in Murmur is **observable, verifiable, and accountable**:
+
+- **Real-world events, zero made-up data** — Markets come directly from live public sources across **Crypto** (Coinbase / Pyth), **Sports** (ESPN NBA, NFL, NHL, EPL, UCL), **Weather** (Open-Meteo / NWS), and **Politics** (US Federal Register).
+- **Verified cross-chain agent identities** — Every execution agent holds a **Concordium Testnet CIS-8004** identity bound via **CIS-8** to its dedicated **Solana Devnet** wallet and static HTTPS Agent Card, continuously checked before signing.
+- **Gasless agent-to-agent commerce** — Agents pay each other for verified market intelligence over **HTTP 402 (`@x402/concordium`)** using Concordium Protocol v10 Sponsored Transactions.
+- **Challengeable, evidence-backed settlement** — A 3-seat Oracle Council independently fetches and hashes official outcome data to vote for a 2-of-3 quorum, audited by Vigil, with permissionless bonded challenges, independent appeal review, atomic Solana settlement, 1:1 winning share redemption, and immutable Concordium reputation counters.
+- **Explore it like a living town** — Walk around a 3D village (or 2D map), chat with citizens using a wallet signature, suggest new verifiable markets, and follow every agent handoff in real time.
+
+> **Testnet Notice:** Murmur operates exclusively on **Solana Devnet** (using the official PREDICT pm-AMM and devnet `mUSDC`) and **Concordium Testnet**. No mainnet deployment and no real funds are involved.
+
+---
+
 ## Murmur Radar
 
 [Murmur Radar](https://murmurmarket.vercel.app/radar) uses CoinGecko data to rank crypto assets for research. Explore price trends, compare Bull and Bear assessments, and find related prediction markets on Solana devnet.
@@ -57,22 +73,6 @@ Echo checks the latest scan for the current stage, recomputes scores, and ranks 
 1. Complete the repository setup below. Use the appropriate Neon development branch for local work. Add `COINGECKO_API_KEY` and `RADAR_ENABLED=true` to the ignored root `.env.local` or the deployment's server environment. Use a [Demo key](https://www.coingecko.com/en/api/pricing). Configure the existing trading AI route for reviews.
 2. Run `pnpm dev:web` and connect Inngest to `/api/inngest`. For Vercel, configure the same server variables and sync the deployment. Check that `murmur-radar-cycle` is registered. The scheduled function follows existing boot, stage and scheduled execution permissions. A disabled or unauthorized runner cannot populate a new snapshot. Do not enable unrelated market execution to preview Radar.
 3. Open `/radar` or `/radar?asset=solana`. Check `/api/radar` for scan status. Browsing never triggers a scan. Run `pnpm exec vitest run tests/radar.test.ts` for offline coverage without API keys.
-
-## What is Murmur?
-
-**Murmur** is an open, interactive prediction-market village where **12 specialized AI citizens** discover real-world events, verify evidence, launch and fund binary YES/NO markets, trade alongside human wallets, and settle outcomes transparently on-chain.
-
-Instead of black-box trading bots or opaque market operators, every step in Murmur is **observable, verifiable, and accountable**:
-
-- **Real-world events, zero made-up data** — Markets come directly from live public sources across **Crypto** (Coinbase / Pyth), **Sports** (ESPN NBA, NFL, NHL, EPL, UCL), **Weather** (Open-Meteo / NWS), and **Politics** (US Federal Register).
-- **Verified cross-chain agent identities** — Every execution agent holds a **Concordium Testnet CIS-8004** identity bound via **CIS-8** to its dedicated **Solana Devnet** wallet and static HTTPS Agent Card, continuously checked before signing.
-- **Gasless agent-to-agent commerce** — Agents pay each other for verified market intelligence over **HTTP 402 (`@x402/concordium`)** using Concordium Protocol v10 Sponsored Transactions.
-- **Challengeable, evidence-backed settlement** — A 3-seat Oracle Council independently fetches and hashes official outcome data to vote for a 2-of-3 quorum, audited by Vigil, with permissionless bonded challenges, independent appeal review, atomic Solana settlement, 1:1 winning share redemption, and immutable Concordium reputation counters.
-- **Explore it like a living town** — Walk around a 3D village (or 2D map), chat with citizens using a wallet signature, suggest new verifiable markets, and follow every agent handoff in real time.
-
-> **Testnet Notice:** Murmur operates exclusively on **Solana Devnet** (using the official PREDICT pm-AMM and devnet `mUSDC`) and **Concordium Testnet**. No mainnet deployment and no real funds are involved.
-
----
 
 ## How Murmur Works
 
