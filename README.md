@@ -16,9 +16,9 @@
 
 ---
 
-## Long Tail hackathon submission · Murmur Radar
+## Murmur Radar
 
-**Built December 15, 2026.** Radar adds a new scheduled scanner, evidence ranking, two independent AI perspectives, and a dashboard at `/radar`. The village, existing trading agents, Solana programs, market creation and oracle infrastructure predate this feature.
+[Murmur Radar](https://murmurmarket.vercel.app/radar) uses CoinGecko data to rank crypto assets for research. Explore price trends, compare Bull and Bear assessments, and find related prediction markets on Solana devnet.
 
 Open Radar without a wallet. Select a symbol to compare its seven-day chart with the Bull and Bear assessments. Expand the score to inspect the source, time and response digests. Select BTC, ETH or SOL to check for related open markets. An empty list means there is no eligible market in the current stage.
 
