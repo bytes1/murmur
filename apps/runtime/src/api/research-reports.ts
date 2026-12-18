@@ -1,6 +1,7 @@
 import { ALL_MURMUR_CITIZENS, type AppStage } from "@murmur/core";
 import { readRecentPublicActivityEvents, type MurmurDatabase } from "@murmur/database";
 import { publicMarketWhere } from "./human-trading";
+import { DEFAULT_SLOT_EXPIRY_MINUTES, INNGEST_JOB_NAMES } from "../inngest/client";
 
 export type ResearchCommTone = "positive" | "negative" | "warning" | "info" | "neutral";
 
@@ -94,11 +95,23 @@ function asObj(value: unknown): Record<string, unknown> {
     : {};
 }
 
+function inactiveGuildWorkflow(
+  task: { status: string; jobName: string; updatedAt: Date } | undefined,
+  published: boolean,
+  now: number,
+): boolean {
+  if (published || !task) return false;
+  if (["FAILED", "BLOCKED", "EXPIRED_SKIPPED"].includes(task.status)) return true;
+  // A failed research authorization can leave a cycle at DISCOVERED without a terminal event.
+  return task.jobName === INNGEST_JOB_NAMES.MARKET_CYCLE && task.status === "DISCOVERED" &&
+    now - task.updatedAt.getTime() > DEFAULT_SLOT_EXPIRY_MINUTES * 60_000;
+}
+
 export async function buildResearchReportsPayload(params: {
   readonly db: MurmurDatabase;
   readonly stage: AppStage;
   readonly workflowId?: string;
-}): Promise<{ readonly reports: readonly EnrichedResearchReport[] }> {
+}): Promise<{ readonly reports: readonly EnrichedResearchReport[]; readonly hiddenWorkflowIds?: string[] }> {
   const { db, stage, workflowId } = params;
   const history = await readRecentPublicActivityEvents(db.prisma, 150, stage, { workflowId });
   const ids = [
@@ -166,6 +179,7 @@ export async function buildResearchReportsPayload(params: {
           where: { id: { in: workflowIds } },
           select: {
             id: true,
+            jobName: true,
             status: true,
             lastError: true,
             payloadJson: true,
@@ -700,5 +714,15 @@ export async function buildResearchReportsPayload(params: {
     };
   });
 
-  return { reports };
+  // Direct source-evidence links retain the complete audit trail.
+  if (workflowId) return { reports };
+  const now = Date.now();
+  const hiddenWorkflowIds: string[] = [];
+  const visible = reports.filter((report) => {
+    const id = report.workflowId;
+    if (!id || !inactiveGuildWorkflow(taskById.get(id), report.proposals.length > 0, now)) return true;
+    hiddenWorkflowIds.push(id);
+    return false;
+  });
+  return { reports: visible, hiddenWorkflowIds };
 }

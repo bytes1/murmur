@@ -22,7 +22,8 @@ export function ActivityLinks({ item }: { item: Activity }) {
   </span>;
 }
 
-export function ActivityHistory({ agentId, marketId, workflowId, prefix, title = "Recent activity" }: {
+export function ActivityHistory({ agentId, marketId, workflowId, hiddenWorkflowIds, prefix, title = "Recent activity" }: {
+  hiddenWorkflowIds?: readonly string[];
   agentId?: string; marketId?: string; workflowId?: string; prefix?: string; title?: string;
 }) {
   const stream = useActivityStream();
@@ -38,8 +39,9 @@ export function ActivityHistory({ agentId, marketId, workflowId, prefix, title =
     });
     return mergeActivity(history, stream.events).events.filter((item) => (!agentId || item.agentId === agentId) &&
       (!marketId || item.marketId === marketId) && (!workflowId || item.workflowId === workflowId) &&
+      (!item.workflowId || !hiddenWorkflowIds?.includes(item.workflowId)) &&
       (!prefix || item.type.startsWith(prefix))).slice(0, 16);
-  }, [query.data, stream.events, agentId, marketId, workflowId, prefix]);
+  }, [query.data, stream.events, agentId, marketId, workflowId, hiddenWorkflowIds, prefix]);
   return <section className="space-y-2 rounded-lg border bg-card p-4">
     <div className="flex flex-wrap justify-between gap-2"><h2 className="font-semibold">{title}</h2>
       <span className="text-xs text-muted-foreground" role="status">{stream.status === "connected" ? "Live" : stream.status === "loading" ? "Connecting" : "Live updates unavailable"}</span></div>

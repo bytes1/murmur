@@ -599,3 +599,9 @@ The Testnet contract at <12801,0> changed modules. Verify future changes against
 After rollout, inspect murmur-trust-refresh (every six hours UTC, existing ENABLE_AGENT_ATTESTATION_WRITES policy). Check all seven agents for fresh attestations and execution eligibility, then confirm a new workflow.published event and the matching funded market. Do not replay old payment requests. For local HTTP framing errors, compare the hosted job result before diagnosing another contract change.
 
 Validation used node_modules\.bin\tsc.cmd --noEmit -p packages/concordium and node_modules\.bin\vitest.cmd run tests/part08-concordium-trust.test.ts tests/inngest-workflows.test.ts tests/part14-agent-commerce.test.ts tests/part11-oracle-runtime.test.ts tests/part07-workflows.test.ts.
+
+## 2026-12-18 — News Guild cleanup
+
+The unscoped research feed excludes unpublished failed, blocked and expired cycles, including Inngest market discoveries with no update for longer than the default 45-minute slot. The activity sidebar uses the same workflow exclusions. Direct workflowId links retain evidence. This display filter makes no changes to stored tasks, proposals, payments or markets.
+
+Validation used node_modules\.bin\vitest.cmd run tests/news-guild.test.ts tests/part12-live-activity.test.ts tests/inngest-workflows.test.ts (19 passed) and TypeScript checks for apps/runtime and apps/web (passed).

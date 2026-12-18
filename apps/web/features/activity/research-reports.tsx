@@ -108,7 +108,7 @@ function formatLiquidity(micro: string): string {
 
 export function ResearchReports({ workflowId }: { workflowId?: string }) {
   useMarketEvents();
-  const query = useTradingQuery<{ reports: Report[] }>(
+  const query = useTradingQuery<{ reports: Report[]; hiddenWorkflowIds?: string[] }>(
     `/api/research/reports${workflowId ? `?workflowId=${encodeURIComponent(workflowId)}` : ""}`,
   );
 
@@ -311,12 +311,12 @@ export function ResearchReports({ workflowId }: { workflowId?: string }) {
               ? "Reading source events…"
               : query.error
                 ? "Research reports unavailable."
-                : "No source events have been recorded in this stage."}
+                : "No matching source events to display."}
           </p>
         )}
       </section>
 
-      <ActivityHistory workflowId={workflowId} title="Pipeline & research activity" />
+      <ActivityHistory workflowId={workflowId} hiddenWorkflowIds={query.data?.hiddenWorkflowIds} title="Pipeline & research activity" />
     </div>
   );
 }
