@@ -591,3 +591,11 @@ Part 15 can expose Murmur's verified paid service to independently deployed exte
 - No new secrets or database migrations. Sync the existing Inngest function after deployment. The new `debate` step reads the saved scan after both opening reviews exist. A separate stage-scoped event stores replies and the Sage assessment keyed by scan ID. A model failure leaves discovery, existing reviews and market selection untouched.
 - The configured model routes differ in JSON schema support. Keep provider-facing turn schemas simple and validate returned turns per symbol. The API also filters stored debates for inconsistent symbols and common contradictions with weekly ranges and daily price movement. These checks cannot establish every qualitative interpretation.
 - Quick responses run on the browser snapshot. Custom questions use the existing signed QA Village endpoint with kind `radar`, an asset ID, exact scan timestamp and message. The server loads the snapshot, obtains numerical citations locally and shares the existing conversation limits. Stale snapshots permit only historical comparisons. No provider refresh is triggered by browsing, comparison, debate or chat.
+
+## 2026-12-18 — CIS-8 upgrade and market publication
+
+The Testnet contract at <12801,0> changed modules. Verify future changes against both contract_info and getInstanceInfo at a finalized block after matching the genesis hash. Keep strict module checks. See docs/INTEGRATION.md for the verified block and modules.
+
+After rollout, inspect murmur-trust-refresh (every six hours UTC, existing ENABLE_AGENT_ATTESTATION_WRITES policy). Check all seven agents for fresh attestations and execution eligibility, then confirm a new workflow.published event and the matching funded market. Do not replay old payment requests. For local HTTP framing errors, compare the hosted job result before diagnosing another contract change.
+
+Validation used node_modules\.bin\tsc.cmd --noEmit -p packages/concordium and node_modules\.bin\vitest.cmd run tests/part08-concordium-trust.test.ts tests/inngest-workflows.test.ts tests/part14-agent-commerce.test.ts tests/part11-oracle-runtime.test.ts tests/part07-workflows.test.ts.

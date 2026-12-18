@@ -258,6 +258,24 @@ describe("Part 08 — Concordium TestNet config, MCP registry & CIS-8 external k
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+  it("accepts the finalized CIS-8 upgrade at 12801 and rejects the superseded module", async () => {
+    let moduleRef = "4b9feb00e7080d358815f6f1316d515cdbdcb8b960926e0c87ca9ed1c286d9b9";
+    const registry = new ConcordiumRegistry(async (body) => {
+      const payload = JSON.parse(body).params.name === "contract_info"
+        ? { network: "testnet", cis8_contract: { index: 12801, subindex: 0 }, cis8_module_ref: moduleRef,
+            cis8004_contract: { index: 12802, subindex: 0 },
+            cis8004_module_ref: CONCORDIUM_TESTNET_CONFIG.cis8004Contract.moduleRef }
+        : { network: "testnet", node_url: CONCORDIUM_TESTNET_CONFIG.nodeUrl,
+            latest_block_hash: "a".repeat(64), latest_block_height: 52272666 };
+      return { jsonrpc: "2.0", id: 1, result: {
+        content: [{ type: "text", text: JSON.stringify(payload) }], isError: false,
+      } };
+    });
+    await expect(registry.assertTestnet()).resolves.toMatchObject({ blockHeight: 52272666 });
+    moduleRef = "3236c12fade1b559935906df2e0e43a372234eac5d40599d6e6cb12cdd6b9afd";
+    await expect(registry.assertTestnet()).rejects.toMatchObject({ code: "REGISTRY_DEPLOYMENT_MISMATCH" });
+  });
+
   it("validates CIS-8 canonical bytes, Ed25519 key-binding proof, and MCP builder outputs", async () => {
     const atlasKey = deriveSolanaKeypairFromMasterSeed(TEST_SEED_BASE64, 0, 1);
     const extKey = solanaExternalKey(atlasKey.keypair.publicKey.toBytes());

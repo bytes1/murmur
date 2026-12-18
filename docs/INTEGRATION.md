@@ -82,9 +82,9 @@ Updated after **Part 04 — PREDICT Market Engine Adapter, Foundational Anchor P
 - **Live TestNet Snapshot (`network_status` & `contract_info`):**
   - Network: `Concordium TestNet`
   - Node gRPC URL: `https://grpc.testnet.concordium.com:20000`
-  - Observed finalized block height: `51,674,792` (`9ee1030e08ad1eac85a102bba0e550dc6333b3043d203619292b3a9732146f29`)
+  - Registry modules verified via gRPC at finalized Testnet block `2db7f9aede2a4b990bafa250bf7de7f079a6da7025300c2a6152c3caa21f0f5b` on 2026-12-18.
   - **CIS-8004 Agent Registry Contract:** `<12802, 0>` (module ref `0e57473715d1c2a364fa626b8783688db32b7fac9d0e2fc97043da91e1a7d3eb`; standards `CIS-0`, `CIS-2`, `CIS-8004`)
-  - **CIS-8 External Key Registry Contract:** `<12801, 0>` (module ref `3236c12fade1b559935906df2e0e43a372234eac5d40599d6e6cb12cdd6b9afd`)
+  - **CIS-8 External Key Registry Contract:** `<12801, 0>` (module ref `4b9feb00e7080d358815f6f1316d515cdbdcb8b960926e0c87ca9ed1c286d9b9`)
   - **Solana External Key Binding Support Confirmed:** `external_key_type = "ed25519"`, `proof_scheme = "solana-ed25519"` via `build_cis8_canonical_bytes` -> `build_cis8_register` -> `build_register` / `build_set_external_reference` -> `verify_agent_card` / `owner_of_key`.
   - Explorer: `https://testnet.ccdscan.io`
 - **Live Registration Gate:** Deferred until Part 03 deploys final immutable static Agent Cards (zero placeholder cards registered) and user completes Concordium testnet owner account authorization in Part 08.

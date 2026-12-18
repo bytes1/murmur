@@ -29,7 +29,7 @@ export const CONCORDIUM_TESTNET_CONFIG = Object.freeze({
     subindex: 0,
     formatted: "<12801,0>",
     moduleRef:
-      "3236c12fade1b559935906df2e0e43a372234eac5d40599d6e6cb12cdd6b9afd",
+      "4b9feb00e7080d358815f6f1316d515cdbdcb8b960926e0c87ca9ed1c286d9b9",
   }),
   solanaBinding: Object.freeze({
     externalKeyType: "ed25519",
